@@ -36,25 +36,6 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-enum class PlayerStatus { IDLE, BUFFERING, PLAYING, PAUSED, ENDED, ERROR }
-
-enum class PlaybackMode {
-    SEQUENTIAL,  // 顺序播放 / 列表循环
-    SHUFFLE      // 随机播放
-}
-
-data class PlaybackState(
-    val status: PlayerStatus = PlayerStatus.IDLE,
-    val currentTrack: Track? = null,
-    val currentPositionMs: Int = 0,
-    val durationMs: Int = 0,
-    val errorMessage: String? = null,
-    val queueTracks: List<Track> = emptyList(),
-    val currentQueueIndex: Int = -1,
-    val playbackMode: PlaybackMode = PlaybackMode.SEQUENTIAL,
-    val queueSource: String? = null
-)
-
 /**
  * 全局音乐播放控制器（单例）。
  * 负责维护播放队列、与 [MusicService] 的 MediaController 连接、播放直链预加载与异常重试、
@@ -83,8 +64,6 @@ class MusicPlayerController @Inject constructor(
     // 进度轮询任务：每 500ms 同步一次 position/duration 到 UI
     private var progressJob: Job? = null
     private var playJob: Job? = null
-    private var prefetchJob: Job? = null
-    private var prefetchRequestId: Long = 0L
     private var latestPlayRequestId: Long = 0L
     private var lastPersistTimeMs: Long = 0L
 
@@ -97,13 +76,33 @@ class MusicPlayerController @Inject constructor(
     // 可恢复播放源错误重试计数（配合重试上限避免死循环）
     private var streamUrlRetryCount = 0
 
-    // 听歌打卡与时长统计（/scrobble 对应底层 /api/feedback/weblog，计入年度报告与听歌排行）
-    private var listenStartTimeMs: Long = 0L
-    private var accumulatedListenMs: Long = 0L
-    private var currentTrackHasScrobbled: Boolean = false
-
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
+
+    // 听歌打卡（PLV/PLD）协作者
+    private val scrobbleTracker = PlaybackScrobbleTracker(
+        scope = scope,
+        ioDispatcher = ioDispatcher,
+        trackPlaybackPreparer = trackPlaybackPreparer
+    )
+
+    // 相邻曲目静默预加载协作者
+    private val prefetchCoordinator = TrackPrefetchCoordinator(
+        scope = scope,
+        ioDispatcher = ioDispatcher,
+        trackPlaybackPreparer = trackPlaybackPreparer,
+        stateProvider = { _playbackState.value },
+        lastHistoryIndexProvider = { playbackHistory.lastOrNull() },
+        onTrackPrepared = { targetIndex, preparedTrack ->
+            _playbackState.update { current ->
+                val q = current.queueTracks.toMutableList()
+                if (targetIndex in q.indices) {
+                    q[targetIndex] = preparedTrack
+                }
+                current.copy(queueTracks = q)
+            }
+        }
+    )
 
     init {
         // 切至 IO 线程异步恢复上次持久化的播放队列与进度，避免冷启动在主线程同步反序列化大队列 JSON
@@ -133,96 +132,6 @@ class MusicPlayerController @Inject constructor(
         }
 
         // 连接由首帧后的分阶段预热或实际播放命令触发，避免冷启动首帧提前拉起 MusicService 与 ExoPlayer
-    }
-
-    /**
-     * 异步上报歌曲起播行为（PLV，建立播放会话）
-     */
-    private fun triggerScrobbleStart(trackToStart: Track) {
-        scope.launch(ioDispatcher) {
-            val artistName = trackToStart.artists.firstOrNull()?.name ?: ""
-            val effectiveId = if (trackToStart.id > 0L) {
-                trackToStart.id
-            } else {
-                trackPlaybackPreparer.resolveOnlineTrackId(trackToStart.title, artistName)
-            }
-
-            val totalSec = ((trackToStart.durationMs ?: 0L) / 1000L).toInt()
-
-            if (effectiveId != null && effectiveId > 0L) {
-                android.util.Log.d("Scrobble", ">>> Triggering scrobble PLV (session start) for '${trackToStart.title}' (ID: $effectiveId)")
-                trackPlaybackPreparer.scrobbleStart(
-                    trackId = effectiveId,
-                    sourceId = null,
-                    title = trackToStart.title,
-                    artist = artistName,
-                    totalDurationSeconds = totalSec
-                )
-            }
-        }
-    }
-
-    /**
-     * 异步执行单曲打卡完成上报（PLD）：
-     * 1. 若为在线歌曲（track.id > 0），直接向网易云打卡；
-     * 2. 若为本地歌曲（track.id < 0），根据歌曲名与歌手倒查网易云在线曲目 ID，匹配成功后自动打卡；
-     * 3. 符合官方规则：本地播放匹配网易云曲库后计入年度报告与收听时长。
-     */
-    private fun triggerScrobbleForTrack(trackToScrobble: Track, seconds: Int) {
-        scope.launch(ioDispatcher) {
-            val artistName = trackToScrobble.artists.firstOrNull()?.name ?: ""
-            val effectiveId = if (trackToScrobble.id > 0L) {
-                trackToScrobble.id
-            } else {
-                trackPlaybackPreparer.resolveOnlineTrackId(trackToScrobble.title, artistName)
-            }
-
-            val totalSec = ((trackToScrobble.durationMs ?: 0L) / 1000L).toInt()
-
-            if (effectiveId != null && effectiveId > 0L) {
-                android.util.Log.d("Scrobble", ">>> Triggering scrobble PLD (milestone/done) for '${trackToScrobble.title}' (Effective ID: $effectiveId), duration: ${seconds}s")
-                trackPlaybackPreparer.scrobble(
-                    trackId = effectiveId,
-                    durationSeconds = seconds,
-                    sourceId = null,
-                    title = trackToScrobble.title,
-                    artist = artistName,
-                    totalDurationSeconds = totalSec
-                )
-            } else {
-                android.util.Log.d("Scrobble", ">>> Skip scrobble for '${trackToScrobble.title}': Not found on NetEase Cloud")
-            }
-        }
-    }
-
-    /**
-     * 切歌或播完时计算累计有效收听时长，满足阈值后触发打卡上报
-     */
-    private fun checkAndTriggerScrobble(trackToScrobble: Track?, positionMs: Int) {
-        if (trackToScrobble == null) return
-
-        if (listenStartTimeMs > 0L) {
-            accumulatedListenMs += (System.currentTimeMillis() - listenStartTimeMs)
-            listenStartTimeMs = 0L
-        }
-
-        val actualListenSec = (accumulatedListenMs / 1000L).toInt()
-        val durationSec = (trackToScrobble.durationMs ?: 0L) / 1000L
-
-        // 有效收听判定阈值：累计收听 >= 30s，或当前位置过半且累计收听 >= 15s
-        val isValidListen = actualListenSec >= 30 || (durationSec > 0 && positionMs / 1000 >= durationSec / 2 && actualListenSec >= 15)
-
-        if (isValidListen) {
-            // 上报时长保底 30s
-            val timeToReport = actualListenSec.coerceAtLeast(positionMs / 1000).coerceAtLeast(30)
-            currentTrackHasScrobbled = true
-            triggerScrobbleForTrack(trackToScrobble, timeToReport)
-        } else {
-            android.util.Log.d("Scrobble", ">>> Skip scrobble for '${trackToScrobble.title}': listened only ${actualListenSec}s (threshold: >=30s)")
-        }
-
-        accumulatedListenMs = 0L
-        listenStartTimeMs = 0L
     }
 
     private fun activePlayer(): Player? = controller?.takeIf { it.isConnected } ?: servicePlayer
@@ -282,13 +191,10 @@ class MusicPlayerController @Inject constructor(
                 }
             }
             if (isPlaying) {
-                listenStartTimeMs = System.currentTimeMillis()
+                scrobbleTracker.onPlaybackStarted()
                 startProgressTicker()
             } else {
-                if (listenStartTimeMs > 0L) {
-                    accumulatedListenMs += (System.currentTimeMillis() - listenStartTimeMs)
-                    listenStartTimeMs = 0L
-                }
+                scrobbleTracker.onPlaybackPaused()
                 stopProgressTicker()
                 persistCurrentState()
             }
@@ -436,7 +342,7 @@ class MusicPlayerController @Inject constructor(
         lastEndedTrackKey = endedKey
 
         val dur = state.durationMs
-        checkAndTriggerScrobble(current, dur)
+        scrobbleTracker.flushAndCheckScrobble(current, dur)
         playNextInternal()
     }
 
@@ -955,7 +861,7 @@ class MusicPlayerController @Inject constructor(
     fun release() {
         val prevTrack = _playbackState.value.currentTrack
         val prevPos = _playbackState.value.currentPositionMs
-        checkAndTriggerScrobble(prevTrack, prevPos)
+        scrobbleTracker.flushAndCheckScrobble(prevTrack, prevPos)
 
         persistCurrentState()
         stopProgressTicker()
@@ -1020,15 +926,11 @@ class MusicPlayerController @Inject constructor(
         val prevTrack = _playbackState.value.currentTrack
         val prevPos = _playbackState.value.currentPositionMs
         if (prevTrack != null && prevTrack.id != track.id) {
-            checkAndTriggerScrobble(prevTrack, prevPos)
+            scrobbleTracker.flushAndCheckScrobble(prevTrack, prevPos)
         }
 
-        currentTrackHasScrobbled = false
-        accumulatedListenMs = 0L
-        listenStartTimeMs = 0L
-
-        // 起播时立即上报 PLV 会话建立
-        triggerScrobbleStart(track)
+        // 重置打卡状态并立即上报 PLV 会话建立
+        scrobbleTracker.onTrackStarted(track)
 
         // 同步切到 BUFFERING，使切歌间隙 MediaSession 与通知栏维持连续播放状态
         _playbackState.update {
@@ -1174,84 +1076,6 @@ class MusicPlayerController @Inject constructor(
     }
 
     /**
-     * 预加载相邻曲目播放直链并写回队列状态（顺序模式预加载下一首/上一首；随机模式预加载下一首随机候选及上一首历史）
-     */
-    private fun prefetchNeighbors(currentIndex: Int) {
-        invalidatePrefetch()
-        val requestId = prefetchRequestId
-        prefetchJob = scope.launch(ioDispatcher) {
-            val state = _playbackState.value
-            val queue = state.queueTracks
-            if (queue.isEmpty()) return@launch
-
-            when (state.playbackMode) {
-                PlaybackMode.SEQUENTIAL -> {
-                    // 优先预加载下一首
-                    val nextIndex = (currentIndex + 1) % queue.size
-                    val nextPrep = runCatchingCancellable { trackPlaybackPreparer(queue[nextIndex]) }.getOrNull()
-                    nextPrep?.onSuccess { nextTrack ->
-                        if (!isActive || requestId != prefetchRequestId) return@onSuccess
-                        _playbackState.update { current ->
-                            val q = current.queueTracks.toMutableList()
-                            if (nextIndex in q.indices) {
-                                q[nextIndex] = nextTrack
-                            }
-                            current.copy(queueTracks = q)
-                        }
-                    }
-
-                    // 预加载上一首
-                    val prevIndex = if (currentIndex - 1 < 0) queue.size - 1 else currentIndex - 1
-                    val prevPrep = runCatchingCancellable { trackPlaybackPreparer(queue[prevIndex]) }.getOrNull()
-                    prevPrep?.onSuccess { prevTrack ->
-                        if (!isActive || requestId != prefetchRequestId) return@onSuccess
-                        _playbackState.update { current ->
-                            val q = current.queueTracks.toMutableList()
-                            if (prevIndex in q.indices) {
-                                q[prevIndex] = prevTrack
-                            }
-                            current.copy(queueTracks = q)
-                        }
-                    }
-                }
-                PlaybackMode.SHUFFLE -> {
-                    if (queue.size > 1) {
-                        val candidates = queue.indices.filter { it != currentIndex }
-                        val nextRandom = candidates.random()
-                        val randPrep = runCatchingCancellable { trackPlaybackPreparer(queue[nextRandom]) }.getOrNull()
-                        randPrep?.onSuccess { randTrack ->
-                            if (!isActive || requestId != prefetchRequestId) return@onSuccess
-                            _playbackState.update { current ->
-                                val q = current.queueTracks.toMutableList()
-                                if (nextRandom in q.indices) {
-                                    q[nextRandom] = randTrack
-                                }
-                                current.copy(queueTracks = q)
-                            }
-                        }
-                    }
-                    if (playbackHistory.isNotEmpty()) {
-                        val lastHistoryIndex = playbackHistory.last()
-                        if (lastHistoryIndex in queue.indices) {
-                            val histPrep = runCatchingCancellable { trackPlaybackPreparer(queue[lastHistoryIndex]) }.getOrNull()
-                            histPrep?.onSuccess { histTrack ->
-                                if (!isActive || requestId != prefetchRequestId) return@onSuccess
-                                _playbackState.update { current ->
-                                    val q = current.queueTracks.toMutableList()
-                                    if (lastHistoryIndex in q.indices) {
-                                        q[lastHistoryIndex] = histTrack
-                                    }
-                                    current.copy(queueTracks = q)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /**
      * 播放源出现可恢复网络/HTTP 错误时，清除失效直链并重新解析播放地址，从当前进度续播
      * （受 streamUrlRetryCount 重试上限约束，防止死循环）
      */
@@ -1281,26 +1105,6 @@ class MusicPlayerController @Inject constructor(
             scope.launch(ioDispatcher) {
                 playbackCacheManager.savePlaybackState(snapshot)
             }
-        }
-    }
-
-    /**
-     * 剥离短时效的在线播放直链（http/https 签名 URL），只保留本地文件路径。
-     * 用于播放状态持久化与恢复：过期直链直接复用会被 CDN 拒绝（HTTP 403）。
-     */
-    private fun Track.withoutExpiredRemoteUrl(): Track {
-        val url = playableUrl ?: return this
-        return if (url.startsWith("http://") || url.startsWith("https://")) {
-            val isStaleLosslessMp3 = audioFormat.equals("MP3", ignoreCase = true) && (
-                (audioBitrateKbps ?: 0) > 320 ||
-                    audioQualityLevel?.lowercase() in setOf("lossless", "hires", "jymaster")
-                )
-            copy(
-                playableUrl = null,
-                audioFormat = if (isStaleLosslessMp3) null else audioFormat
-            )
-        } else {
-            this
         }
     }
 
@@ -1370,17 +1174,7 @@ class MusicPlayerController @Inject constructor(
                 }
 
                 // 有效收听里程碑阈值（ms）：累计播放满 30s 立即触发一次 PLD 打卡上报
-                if (!currentTrackHasScrobbled) {
-                    val currentListenMs = accumulatedListenMs + if (listenStartTimeMs > 0) (System.currentTimeMillis() - listenStartTimeMs) else 0L
-                    if (currentListenMs >= 30_000L) {
-                        currentTrackHasScrobbled = true
-                        val currentTrack = _playbackState.value.currentTrack
-                        if (currentTrack != null) {
-                            val timeToReport = (currentListenMs / 1000L).toInt().coerceAtLeast(30)
-                            triggerScrobbleForTrack(currentTrack, timeToReport)
-                        }
-                    }
-                }
+                scrobbleTracker.onProgressTick(_playbackState.value.currentTrack)
 
                 // 本地进度持久化节流间隔（ms，越小落盘越频繁）
                 val now = System.currentTimeMillis()
@@ -1400,10 +1194,12 @@ class MusicPlayerController @Inject constructor(
         progressJob = null
     }
 
+    private fun prefetchNeighbors(currentIndex: Int) {
+        prefetchCoordinator.prefetchNeighbors(currentIndex)
+    }
+
     private fun invalidatePrefetch() {
-        prefetchRequestId += 1L
-        prefetchJob?.cancel()
-        prefetchJob = null
+        prefetchCoordinator.invalidate()
     }
 
     internal enum class TrackSwitchPreparationAction {
