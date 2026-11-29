@@ -9,8 +9,8 @@ import com.example.seteasecloudmusic.core.player.PlayerStatus
 import com.example.seteasecloudmusic.core.settings.OnlineAudioQuality
 import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
 import com.example.seteasecloudmusic.feature.player.domain.GetLyricsUseCase
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricSource
-import com.example.seteasecloudmusic.feature.player.domain.model.ParsedLyrics
+import com.example.seteasecloudmusic.core.lyric.LyricSource
+import com.example.seteasecloudmusic.core.lyric.ParsedLyrics
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

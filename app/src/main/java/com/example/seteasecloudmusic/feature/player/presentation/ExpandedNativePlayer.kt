@@ -27,7 +27,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.shapes.RoundedRectangle
 import com.example.seteasecloudmusic.core.player.PlaybackState
 import com.example.seteasecloudmusic.core.settings.OnlineAudioQuality
-import com.example.seteasecloudmusic.feature.player.domain.model.ParsedLyrics
+import com.example.seteasecloudmusic.core.lyric.ParsedLyrics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape

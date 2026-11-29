@@ -80,9 +80,9 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.seteasecloudmusic.core.common.runCatchingCancellable
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricLine
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricWord
-import com.example.seteasecloudmusic.feature.player.domain.model.ParsedLyrics
+import com.example.seteasecloudmusic.core.lyric.LyricLine
+import com.example.seteasecloudmusic.core.lyric.LyricWord
+import com.example.seteasecloudmusic.core.lyric.ParsedLyrics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.PI

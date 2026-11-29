@@ -1,4 +1,4 @@
-package com.example.seteasecloudmusic.feature.player.domain.model
+package com.example.seteasecloudmusic.core.lyric
 
 /** 单个歌词词元（含时间戳与可选注音/音译元数据）。 */
 data class LyricWord(

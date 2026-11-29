@@ -18,10 +18,8 @@ import androidx.work.WorkerParameters
 import com.example.seteasecloudmusic.R
 import com.example.seteasecloudmusic.core.common.toUserFriendlyMessage
 import com.example.seteasecloudmusic.core.local.LocalMusicRepository
+import com.example.seteasecloudmusic.core.lyric.ParsedLyricsRepository
 import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
-import com.example.seteasecloudmusic.feature.main.MainActivity
-import com.example.seteasecloudmusic.feature.player.domain.repository.ParsedLyricsRepository
-import com.example.seteasecloudmusic.feature.search.domain.SearchRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -51,7 +49,7 @@ import kotlin.coroutines.resumeWithException
 @InstallIn(SingletonComponent::class)
 internal interface DownloadWorkerEntryPoint {
     fun downloadTaskStore(): DownloadTaskStore
-    fun searchRepository(): SearchRepository
+    fun downloadTrackUrlResolver(): DownloadTrackUrlResolver
     fun parsedLyricsRepository(): ParsedLyricsRepository
     fun localMusicRepository(): LocalMusicRepository
     fun downloadManager(): TrackDownloadManager
@@ -138,7 +136,7 @@ class DownloadWorker(
         val tempFile = File(tempDir, "audio-$requestId-$trackId.download")
 
         try {
-            val resolved = entryPoint.searchRepository()
+            val resolved = entryPoint.downloadTrackUrlResolver()
                 .resolveDownloadTrackUrl(trackId, task.requestedQuality)
                 .getOrElse { throw it }
 
@@ -304,22 +302,24 @@ class DownloadWorker(
                 manager.cancel(NOTIFICATION_ID)
                 return
             }
-            val intent = Intent(applicationContext, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
-            val pendingIntent = PendingIntent.getActivity(
-                applicationContext,
-                0,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+            val pendingIntent = applicationContext.packageManager
+                .getLaunchIntentForPackage(applicationContext.packageName)
+                ?.apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP }
+                ?.let { launchIntent ->
+                    PendingIntent.getActivity(
+                        applicationContext,
+                        0,
+                        launchIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                }
             val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
                 .setContentTitle("正在下载 (${progress.done}/${progress.total})")
                 .setContentText("SeteaseCloudMusic 歌曲下载")
                 .setSmallIcon(R.drawable.ic_action_download)
                 .setOngoing(true)
                 .setProgress(progress.total, progress.done, false)
-                .setContentIntent(pendingIntent)
+                .apply { if (pendingIntent != null) setContentIntent(pendingIntent) }
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
             manager.notify(NOTIFICATION_ID, notification)

@@ -6,8 +6,8 @@ import com.example.seteasecloudmusic.core.model.Artist
 import com.example.seteasecloudmusic.core.model.Track
 import com.example.seteasecloudmusic.core.player.MusicPlayerController
 import com.example.seteasecloudmusic.core.settings.OnlineAudioQuality
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricSource
-import com.example.seteasecloudmusic.feature.player.domain.model.ParsedLyrics
+import com.example.seteasecloudmusic.core.lyric.LyricSource
+import com.example.seteasecloudmusic.core.lyric.ParsedLyrics
 import com.example.seteasecloudmusic.feature.player.presentation.resolveTrackAudioDetails
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

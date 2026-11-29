@@ -8,10 +8,10 @@ import com.example.seteasecloudmusic.core.player.MusicPlayerController
 import com.example.seteasecloudmusic.core.settings.OnlineAudioQuality
 import com.example.seteasecloudmusic.feature.player.data.parser.LrcParser
 import com.example.seteasecloudmusic.feature.player.data.parser.YrcParser
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricLine
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricSource
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricWord
-import com.example.seteasecloudmusic.feature.player.domain.model.ParsedLyrics
+import com.example.seteasecloudmusic.core.lyric.LyricLine
+import com.example.seteasecloudmusic.core.lyric.LyricSource
+import com.example.seteasecloudmusic.core.lyric.LyricWord
+import com.example.seteasecloudmusic.core.lyric.ParsedLyrics
 import com.example.seteasecloudmusic.feature.player.presentation.amllEmpEasing
 import com.example.seteasecloudmusic.feature.player.presentation.amllWordFloatEasing
 import com.example.seteasecloudmusic.feature.player.presentation.appleMusicArtworkFrame

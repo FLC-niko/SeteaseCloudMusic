@@ -3,8 +3,8 @@ package com.example.seteasecloudmusic.feature.player.data.repository
 import com.example.seteasecloudmusic.feature.player.data.LyricDataDto
 import com.example.seteasecloudmusic.feature.player.data.LyricResponseDto
 import com.example.seteasecloudmusic.feature.player.data.LyricService
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricContent
-import com.example.seteasecloudmusic.feature.player.domain.model.Lyrics
+import com.example.seteasecloudmusic.core.lyric.LyricContent
+import com.example.seteasecloudmusic.core.lyric.Lyrics
 import com.example.seteasecloudmusic.feature.player.domain.repository.LyricRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

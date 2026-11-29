@@ -21,8 +21,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.test.platform.app.InstrumentationRegistry
-import com.example.seteasecloudmusic.feature.player.domain.model.Lyrics
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricContent
+import com.example.seteasecloudmusic.core.lyric.Lyrics
+import com.example.seteasecloudmusic.core.lyric.LyricContent
 import com.example.seteasecloudmusic.core.auth.AuthSession
 import com.example.seteasecloudmusic.core.model.*
 import com.example.seteasecloudmusic.core.player.PlaybackState
@@ -898,12 +898,12 @@ private fun FixturePage(page: String, tracks: List<Track>, playlistCount: Int = 
             "lyrics" -> {
                 PlayerSystemBars()
                 val lines = listOf("在城市的另一边，听见晚风轻轻唱", "把每个平凡的瞬间，写成属于我们的旋律", "Every little moment becomes a melody", "日落之前，让音乐陪你走远一点").mapIndexed { index, text ->
-                    com.example.seteasecloudmusic.feature.player.domain.model.LyricLine(
-                        listOf(com.example.seteasecloudmusic.feature.player.domain.model.LyricWord(text, index * 5000, (index + 1) * 5000)),
+                    com.example.seteasecloudmusic.core.lyric.LyricLine(
+                        listOf(com.example.seteasecloudmusic.core.lyric.LyricWord(text, index * 5000, (index + 1) * 5000)),
                         startTime = index * 5000, endTime = (index + 1) * 5000)
                 }
                 Box(Modifier.fillMaxSize().background(Color(0xFF19191F)).systemBarsPadding(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    LyricsColumn(com.example.seteasecloudmusic.feature.player.domain.model.ParsedLyrics(lines), 1, 6000, false,
+                    LyricsColumn(com.example.seteasecloudmusic.core.lyric.ParsedLyrics(lines), 1, 6000, false,
                         modifier = Modifier.widthIn(max = 440.dp).fillMaxSize())
                 }
             }

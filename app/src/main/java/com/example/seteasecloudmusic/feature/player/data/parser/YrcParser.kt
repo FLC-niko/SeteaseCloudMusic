@@ -1,7 +1,7 @@
 package com.example.seteasecloudmusic.feature.player.data.parser
 
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricLine
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricWord
+import com.example.seteasecloudmusic.core.lyric.LyricLine
+import com.example.seteasecloudmusic.core.lyric.LyricWord
 import kotlin.math.abs
 
 /** 网易云 YRC 逐字歌词解析器，支持逐词时间戳、和声括号识别及侧挂翻译/音译对齐。 */

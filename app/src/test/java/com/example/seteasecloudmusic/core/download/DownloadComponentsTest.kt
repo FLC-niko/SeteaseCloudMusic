@@ -1,10 +1,10 @@
 package com.example.seteasecloudmusic.core.download
 
 import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricLine
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricSource
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricWord
-import com.example.seteasecloudmusic.feature.player.domain.model.ParsedLyrics
+import com.example.seteasecloudmusic.core.lyric.LyricLine
+import com.example.seteasecloudmusic.core.lyric.LyricSource
+import com.example.seteasecloudmusic.core.lyric.LyricWord
+import com.example.seteasecloudmusic.core.lyric.ParsedLyrics
 import com.example.seteasecloudmusic.feature.search.data.SearchRepositoryImpl
 import com.example.seteasecloudmusic.feature.search.data.SongUrlItemResponse
 import com.google.gson.JsonNull
