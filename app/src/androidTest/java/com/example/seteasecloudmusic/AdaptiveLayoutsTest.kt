@@ -32,7 +32,7 @@ import com.example.seteasecloudmusic.feature.main.MainActivity
 import com.example.seteasecloudmusic.feature.main.AppNavigation
 import com.example.seteasecloudmusic.feature.main.ExpandedPlaylistBackdrop
 import com.example.seteasecloudmusic.feature.main.MusicNavigationRail
-import com.example.seteasecloudmusic.feature.main.SearchMiniPlayerBar
+import com.example.seteasecloudmusic.feature.main.components.SearchMiniPlayerBar
 import com.example.seteasecloudmusic.feature.main.navigation.horizontalChromeFrame
 import com.example.seteasecloudmusic.feature.main.navigation.horizontalMiniPlayerFrame
 import com.example.seteasecloudmusic.core.ui.components.LocalGlassBackdrop
