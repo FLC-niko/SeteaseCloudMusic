@@ -1,5 +1,9 @@
 package com.example.seteasecloudmusic.feature.player.presentation
 
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicExplicitBadge
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicHeartIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicMoreIcon
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

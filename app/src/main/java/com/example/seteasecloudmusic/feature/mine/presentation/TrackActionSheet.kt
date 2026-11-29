@@ -75,8 +75,8 @@ import com.example.seteasecloudmusic.core.model.Track
 import com.example.seteasecloudmusic.core.player.FavoriteTracksManager
 import com.example.seteasecloudmusic.core.ui.adaptive.AdaptiveModalSheet
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
-import com.example.seteasecloudmusic.feature.main.PlayerEntryPoints
-import com.example.seteasecloudmusic.feature.player.presentation.ResolvedAudioDetails
+import com.example.seteasecloudmusic.core.player.PlayerEntryPoints
+import com.example.seteasecloudmusic.core.model.ResolvedAudioDetails
 
 /**
  * 歌曲操作菜单的全局导航入口：从任意页面打开歌手详情页或专辑详情页。

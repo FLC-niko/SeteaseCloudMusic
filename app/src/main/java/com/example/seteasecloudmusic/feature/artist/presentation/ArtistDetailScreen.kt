@@ -129,13 +129,13 @@ import com.example.seteasecloudmusic.core.ui.theme.AppTheme
 import com.example.seteasecloudmusic.feature.artist.domain.model.ArtistAlbum
 import com.example.seteasecloudmusic.feature.artist.domain.model.ArtistFavoritePlaylist
 import com.example.seteasecloudmusic.feature.artist.domain.model.ArtistSummary
-import com.example.seteasecloudmusic.feature.main.navigation.LocalNavigationScrollState
-import com.example.seteasecloudmusic.feature.main.navigation.toNavigationViewport
+import com.example.seteasecloudmusic.core.ui.navigation.LocalNavigationScrollState
+import com.example.seteasecloudmusic.core.ui.navigation.toNavigationViewport
 import com.example.seteasecloudmusic.feature.mine.domain.model.PlaylistDetail
 import com.example.seteasecloudmusic.feature.mine.presentation.PlaylistDetailScreen
 import com.example.seteasecloudmusic.feature.mine.presentation.PlaylistDetailStyle
 import com.example.seteasecloudmusic.feature.mine.presentation.TrackActionSheet
-import com.example.seteasecloudmusic.feature.player.presentation.AppleMusicPlayTriangleIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicPlayTriangleIcon
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.CancellationException

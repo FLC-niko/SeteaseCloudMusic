@@ -1,5 +1,10 @@
 package com.example.seteasecloudmusic.feature.player.presentation
 
+import com.example.seteasecloudmusic.core.model.ResolvedAudioDetails
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicExplicitBadge
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicHeartIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicMoreIcon
+
 import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -1145,23 +1150,6 @@ private data class LocalAudioProbeResult(
     val sampleRateHz: Int? = null,
     val fileSizeBytes: Long? = null,
     val format: String? = null
-)
-
-data class ResolvedAudioDetails(
-    val summaryBadge: String,
-    val sourceTag: String,
-    val formatTag: String,
-    val bitrateTag: String,
-    val sourceText: String,
-    val qualityText: String,
-    val formatText: String,
-    val bitrateText: String,
-    val sampleRateText: String,
-    val fileSizeText: String,
-    val lyricSourceText: String,
-    val albumText: String,
-    val identifierLabel: String,
-    val identifierValue: String
 )
 
 @Composable

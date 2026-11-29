@@ -1,7 +1,6 @@
-package com.example.seteasecloudmusic.feature.main
+package com.example.seteasecloudmusic.core.player
 
 import com.example.seteasecloudmusic.core.download.TrackDownloadManager
-import com.example.seteasecloudmusic.core.player.MusicPlayerController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

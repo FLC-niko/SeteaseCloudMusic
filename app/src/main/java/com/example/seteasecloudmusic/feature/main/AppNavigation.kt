@@ -1,5 +1,7 @@
 package com.example.seteasecloudmusic.feature.main
 
+import com.example.seteasecloudmusic.core.player.PlayerEntryPoints
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
@@ -18,13 +20,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.example.seteasecloudmusic.feature.main.navigation.horizontalChromeFrame
 import com.example.seteasecloudmusic.feature.main.navigation.horizontalMiniPlayerFrame
-import com.example.seteasecloudmusic.feature.main.navigation.BottomNavigationViewport
-import com.example.seteasecloudmusic.feature.main.navigation.LocalNavigationScrollState
-import com.example.seteasecloudmusic.feature.main.navigation.NavigationScrollState
+import com.example.seteasecloudmusic.core.ui.navigation.BottomNavigationViewport
+import com.example.seteasecloudmusic.core.ui.navigation.LocalNavigationScrollState
+import com.example.seteasecloudmusic.core.ui.navigation.NavigationScrollState
 import com.example.seteasecloudmusic.feature.main.navigation.MiniPlayerChromeMotion
-import com.example.seteasecloudmusic.feature.main.navigation.rememberNavigationScrollState
+import com.example.seteasecloudmusic.core.ui.navigation.rememberNavigationScrollState
 import com.example.seteasecloudmusic.feature.main.navigation.rememberMiniPlayerChromeMotion
-import com.example.seteasecloudmusic.feature.main.navigation.toNavigationViewport
+import com.example.seteasecloudmusic.core.ui.navigation.toNavigationViewport
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -54,6 +56,8 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -709,6 +713,13 @@ fun AppNavigation(
     val isSearchExpanded by remember {
         derivedStateOf { selectedIndexState.intValue == SEARCH_PAGE_INDEX }
     }
+    var pendingSearchAutoFocus by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isSearchExpanded) {
+        if (!isSearchExpanded) {
+            pendingSearchAutoFocus = false
+        }
+    }
 
     val searchProgressState = animateFloatAsState(
         targetValue = if (isSearchExpanded) 1f else 0f,
@@ -888,7 +899,13 @@ fun AppNavigation(
                     Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(painterResource(R.drawable.ic_nav_search), null, Modifier.size(20.dp), tint = colors.accent)
                         Spacer(Modifier.width(10.dp))
-                        SearchQueryInputContent(searchViewModel, enabled = true, modifier = Modifier.weight(1f).fillMaxHeight())
+                        SearchQueryInputContent(
+                            viewModel = searchViewModel,
+                            enabled = true,
+                            autoFocusOnExpand = pendingSearchAutoFocus,
+                            onAutoFocusConsumed = { pendingSearchAutoFocus = false },
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
                     }
                 }
             }
@@ -1156,6 +1173,7 @@ fun AppNavigation(
                         ) {
                             navigationScroll.expand()
                             lastActiveTab = selectedIndexState.intValue
+                            pendingSearchAutoFocus = true
                             selectedIndexState.intValue = SEARCH_PAGE_INDEX
                         }
                 ) {
@@ -1215,6 +1233,8 @@ fun AppNavigation(
                                     SearchQueryInputContent(
                                         viewModel = searchViewModel,
                                         enabled = isSearchExpanded,
+                                        autoFocusOnExpand = pendingSearchAutoFocus,
+                                        onAutoFocusConsumed = { pendingSearchAutoFocus = false },
                                         modifier = Modifier.fillMaxWidth().fillMaxHeight()
                                     )
                                 }
@@ -1393,6 +1413,14 @@ fun AppNavigation(
                         if (selectedArtist?.pageIndex == index) {
                             selectedArtist = null
                         }
+                    }
+                    if (index == SEARCH_PAGE_INDEX &&
+                        !isSearchExpanded &&
+                        selectedArtist?.pageIndex != SEARCH_PAGE_INDEX &&
+                        albumOverlayState?.pageIndex != SEARCH_PAGE_INDEX &&
+                        !hasSearchPlaylistDetail
+                    ) {
+                        pendingSearchAutoFocus = true
                     }
                     selectedIndexState.intValue = index
                 }
@@ -2127,12 +2155,25 @@ private fun LargePageTitle(
 private fun SearchQueryInputContent(
     viewModel: SearchViewModel,
     enabled: Boolean,
+    autoFocusOnExpand: Boolean = false,
+    onAutoFocusConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
     val colors = AppTheme.colors
+
+    LaunchedEffect(autoFocusOnExpand, enabled) {
+        if (autoFocusOnExpand && enabled) {
+            // 等待一帧确保输入框完成挂载与布局后再请求焦点并拉起软键盘
+            withFrameNanos { }
+            focusRequester.requestFocus()
+            keyboardController?.show()
+            onAutoFocusConsumed()
+        }
+    }
 
     val searchTextStyle = MiuixTheme.textStyles.body1.copy(
         color = colors.textPrimary,
@@ -2158,6 +2199,7 @@ private fun SearchQueryInputContent(
         keyboardActions = KeyboardActions(onSearch = { performSearch() }),
         cursorBrush = SolidColor(colors.accent),
         modifier = modifier
+            .focusRequester(focusRequester)
             .fillMaxWidth()
             .fillMaxHeight()
             .onKeyEvent { keyEvent ->

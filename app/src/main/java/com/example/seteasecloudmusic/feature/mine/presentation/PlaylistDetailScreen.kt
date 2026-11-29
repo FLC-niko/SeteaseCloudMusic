@@ -135,11 +135,11 @@ import com.example.seteasecloudmusic.core.ui.components.LiquidGlassCircleButton
 import com.example.seteasecloudmusic.core.ui.components.ProgressiveTopBlur
 import com.example.seteasecloudmusic.core.ui.components.verticalElasticOverscroll
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
-import com.example.seteasecloudmusic.feature.main.PlayerEntryPoints
-import com.example.seteasecloudmusic.feature.main.navigation.LocalNavigationScrollState
-import com.example.seteasecloudmusic.feature.main.navigation.toNavigationViewport
+import com.example.seteasecloudmusic.core.player.PlayerEntryPoints
+import com.example.seteasecloudmusic.core.ui.navigation.LocalNavigationScrollState
+import com.example.seteasecloudmusic.core.ui.navigation.toNavigationViewport
 import com.example.seteasecloudmusic.feature.mine.domain.model.PlaylistDetail
-import com.example.seteasecloudmusic.feature.player.presentation.AppleMusicMoreIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicMoreIcon
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop

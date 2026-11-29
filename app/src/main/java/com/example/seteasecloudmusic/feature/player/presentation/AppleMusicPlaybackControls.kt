@@ -1,5 +1,13 @@
 package com.example.seteasecloudmusic.feature.player.presentation
 
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicAirPlayIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicLyricsToggleIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicPlaybackModeIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicQueueIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicVolumeHighIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicVolumeLowIcon
+import com.example.seteasecloudmusic.core.ui.components.drawRoundedFilledPath
+
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
