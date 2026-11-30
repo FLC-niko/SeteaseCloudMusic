@@ -5,8 +5,8 @@ import androidx.compose.ui.graphics.Color
 import com.example.seteasecloudmusic.core.model.Album
 import com.example.seteasecloudmusic.core.model.Artist
 import com.example.seteasecloudmusic.core.model.Track
+import com.example.seteasecloudmusic.core.network.model.RadioSongItemResponse
 import com.example.seteasecloudmusic.feature.discover.data.PersonalizedNewsongItemResponse
-import com.example.seteasecloudmusic.feature.home.data.DailyRecommendService
 import com.example.seteasecloudmusic.feature.home.data.DailyRecommendSongItemResponse
 import com.example.seteasecloudmusic.feature.mine.data.PlaylistTrackItemResponse
 import com.example.seteasecloudmusic.feature.radio.domain.model.ArtistHotSectionData
@@ -37,7 +37,6 @@ import javax.inject.Singleton
 @Singleton
 class RadioRepositoryImpl @Inject constructor(
     private val radioService: RadioService,
-    private val dailyRecommendService: DailyRecommendService,
     private val mineRepository: com.example.seteasecloudmusic.feature.mine.domain.repository.MineRepository,
     @param:ApplicationContext private val context: Context
 ) : RadioRepository {
@@ -254,7 +253,7 @@ class RadioRepositoryImpl @Inject constructor(
             // 2. 已登录但喜欢歌单为空时，回退到每日推荐歌曲（afresh=true 强制刷新当日列表）
             if (isLoggedIn && seedPool.isEmpty()) {
                 try {
-                    val recSongs = dailyRecommendService.getDailyRecommendSongs(true)
+                    val recSongs = radioService.getDailyRecommendSongs(afresh = true)
                     val songs = recSongs.data?.dailySongs?.takeIf { it.isNotEmpty() } ?: recSongs.dailySongs
                     for (s in songs) {
                         if (s.id <= 0L || s.name.isBlank()) continue

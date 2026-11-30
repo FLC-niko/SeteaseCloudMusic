@@ -66,7 +66,7 @@ import com.example.seteasecloudmusic.R
 import androidx.compose.ui.draw.clip
 import com.example.seteasecloudmusic.core.download.DownloadStatus
 import com.example.seteasecloudmusic.core.download.DownloadTask
-import com.example.seteasecloudmusic.feature.main.PlayerEntryPoints
+import com.example.seteasecloudmusic.core.player.PlayerEntryPoints
 import com.example.seteasecloudmusic.feature.mine.domain.model.PlaylistDetail
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor

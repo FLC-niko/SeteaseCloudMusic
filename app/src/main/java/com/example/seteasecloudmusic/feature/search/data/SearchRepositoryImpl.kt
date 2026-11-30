@@ -8,10 +8,10 @@ import com.example.seteasecloudmusic.core.local.LocalMusicRepository
 import com.example.seteasecloudmusic.core.network.ApiHttpException
 import com.example.seteasecloudmusic.core.player.TrackPlaybackPreparer
 import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
+import com.example.seteasecloudmusic.core.download.ResolvedDownloadTrackUrl
 import com.example.seteasecloudmusic.feature.search.domain.ArtistSuggestion
 import com.example.seteasecloudmusic.feature.search.domain.HotSearchItem
 import com.example.seteasecloudmusic.feature.search.domain.PlaylistSuggestion
-import com.example.seteasecloudmusic.feature.search.domain.ResolvedDownloadTrackUrl
 import com.example.seteasecloudmusic.feature.search.domain.SearchRepository
 import com.example.seteasecloudmusic.feature.search.domain.SearchSuggestions
 import kotlinx.coroutines.CancellationException

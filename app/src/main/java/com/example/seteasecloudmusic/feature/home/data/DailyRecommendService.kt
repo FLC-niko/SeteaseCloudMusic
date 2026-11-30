@@ -1,8 +1,8 @@
 package com.example.seteasecloudmusic.feature.home.data
 
 import com.example.seteasecloudmusic.feature.mine.data.PlaylistDetailResponse
-import com.example.seteasecloudmusic.feature.radio.data.RadioIntelligenceResponse
-import com.example.seteasecloudmusic.feature.radio.data.RadioSimiSongResponse
+import com.example.seteasecloudmusic.core.network.model.RadioIntelligenceResponse
+import com.example.seteasecloudmusic.core.network.model.RadioSimiSongResponse
 import retrofit2.http.GET
 import retrofit2.http.Query
 

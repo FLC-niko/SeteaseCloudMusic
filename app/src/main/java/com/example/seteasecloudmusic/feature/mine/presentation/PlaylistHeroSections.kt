@@ -56,9 +56,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.seteasecloudmusic.core.common.toCoverThumbnailUrl
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
-import com.example.seteasecloudmusic.feature.home.presentation.ScrollingPosterWall
+import com.example.seteasecloudmusic.core.ui.components.ScrollingPosterWall
 import com.example.seteasecloudmusic.feature.mine.domain.model.PlaylistDetail
-import com.example.seteasecloudmusic.feature.player.presentation.AppleMusicPlayTriangleIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicPlayTriangleIcon
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop

@@ -34,9 +34,9 @@ import androidx.media3.session.MediaStyleNotificationHelper
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.example.seteasecloudmusic.R
+import com.example.seteasecloudmusic.core.lyric.LyricLine
+import com.example.seteasecloudmusic.core.lyric.ParsedLyricsRepository
 import com.example.seteasecloudmusic.core.model.Track
-import com.example.seteasecloudmusic.feature.player.domain.GetLyricsUseCase
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricLine
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import androidx.core.net.toUri
@@ -137,7 +137,7 @@ class MusicService : MediaSessionService() {
     lateinit var musicPlayerController: MusicPlayerController
 
     @Inject
-    lateinit var getLyricsUseCase: GetLyricsUseCase
+    lateinit var parsedLyricsRepository: ParsedLyricsRepository
 
     @Inject
     lateinit var playerSettingsManager: PlayerSettingsManager
@@ -798,7 +798,7 @@ class MusicService : MediaSessionService() {
 
     private fun fetchLyricsForTrack(trackId: Long) {
         currentLyricJob = serviceScope.launch {
-            val result = runCatching { getLyricsUseCase(trackId) }.getOrNull()
+            val result = runCatching { parsedLyricsRepository.getLyrics(trackId) }.getOrNull()
             val parsed = result?.getOrNull()
             if (isActive && parsed != null && currentTrackId == trackId) {
                 currentLyricLines = parsed.lines

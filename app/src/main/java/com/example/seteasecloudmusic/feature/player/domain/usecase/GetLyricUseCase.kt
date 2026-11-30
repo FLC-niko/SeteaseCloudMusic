@@ -1,6 +1,6 @@
 package com.example.seteasecloudmusic.feature.player.domain.usecase
 
-import com.example.seteasecloudmusic.feature.player.domain.model.Lyrics
+import com.example.seteasecloudmusic.core.lyric.Lyrics
 import com.example.seteasecloudmusic.feature.player.domain.repository.LyricRepository
 import javax.inject.Inject
 

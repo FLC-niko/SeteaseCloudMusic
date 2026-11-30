@@ -1,5 +1,9 @@
 package com.example.seteasecloudmusic.feature.player.presentation
 
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicExplicitBadge
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicHeartIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicMoreIcon
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,7 +31,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.shapes.RoundedRectangle
 import com.example.seteasecloudmusic.core.player.PlaybackState
 import com.example.seteasecloudmusic.core.settings.OnlineAudioQuality
-import com.example.seteasecloudmusic.feature.player.domain.model.ParsedLyrics
+import com.example.seteasecloudmusic.core.lyric.ParsedLyrics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape

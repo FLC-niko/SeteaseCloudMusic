@@ -1,10 +1,10 @@
 package com.example.seteasecloudmusic.feature.player.util
 
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricLine
-import com.example.seteasecloudmusic.feature.player.domain.model.Lyrics
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricSource
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricWord
-import com.example.seteasecloudmusic.feature.player.domain.model.ParsedLyrics
+import com.example.seteasecloudmusic.core.lyric.LyricLine
+import com.example.seteasecloudmusic.core.lyric.Lyrics
+import com.example.seteasecloudmusic.core.lyric.LyricSource
+import com.example.seteasecloudmusic.core.lyric.LyricWord
+import com.example.seteasecloudmusic.core.lyric.ParsedLyrics
 
 /** 轻量歌词解析工具，用于从 [Lyrics] 领域模型直接解析 YRC 或 LRC 歌词及翻译。 */
 object LyricParser {

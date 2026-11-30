@@ -1,5 +1,7 @@
 package com.example.seteasecloudmusic.feature.radio.data
 
+import com.example.seteasecloudmusic.core.network.model.RadioIntelligenceResponse
+import com.example.seteasecloudmusic.core.network.model.RadioSimiSongResponse
 import com.example.seteasecloudmusic.feature.discover.data.HotPlaylistResponse
 import com.example.seteasecloudmusic.feature.discover.data.PersonalizedNewsongResponse
 import com.example.seteasecloudmusic.feature.discover.data.PersonalizedResponse
@@ -84,6 +86,7 @@ interface RadioService {
      */
     @GET("recommend/songs")
     suspend fun getDailyRecommendSongs(
+        @Query("afresh") afresh: Boolean = false,
         @Query("timestamp") timestamp: Long = System.currentTimeMillis()
     ): DailyRecommendSongsResponse
 

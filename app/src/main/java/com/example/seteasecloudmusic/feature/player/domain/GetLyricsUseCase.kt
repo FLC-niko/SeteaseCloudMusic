@@ -1,7 +1,7 @@
 package com.example.seteasecloudmusic.feature.player.domain
 
-import com.example.seteasecloudmusic.feature.player.domain.model.ParsedLyrics
-import com.example.seteasecloudmusic.feature.player.domain.repository.ParsedLyricsRepository
+import com.example.seteasecloudmusic.core.lyric.ParsedLyrics
+import com.example.seteasecloudmusic.core.lyric.ParsedLyricsRepository
 import javax.inject.Inject
 
 /** 获取已解析的逐字/逐行歌词用例（支持 TTML / YRC / LRC 多源降级）。 */

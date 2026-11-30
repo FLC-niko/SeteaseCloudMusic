@@ -1,10 +1,10 @@
 package com.example.seteasecloudmusic.feature.player.data.parser
 
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricLine
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricSource
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricWord
-import com.example.seteasecloudmusic.feature.player.domain.model.ParsedLyrics
-import com.example.seteasecloudmusic.feature.player.domain.model.RubyWord
+import com.example.seteasecloudmusic.core.lyric.LyricLine
+import com.example.seteasecloudmusic.core.lyric.LyricSource
+import com.example.seteasecloudmusic.core.lyric.LyricWord
+import com.example.seteasecloudmusic.core.lyric.ParsedLyrics
+import com.example.seteasecloudmusic.core.lyric.RubyWord
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.StringReader

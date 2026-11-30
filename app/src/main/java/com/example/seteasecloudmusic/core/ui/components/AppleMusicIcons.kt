@@ -1,4 +1,4 @@
-package com.example.seteasecloudmusic.feature.player.presentation
+package com.example.seteasecloudmusic.core.ui.components
 
 import android.graphics.CornerPathEffect
 import androidx.compose.animation.core.Animatable

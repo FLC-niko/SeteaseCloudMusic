@@ -2,7 +2,7 @@ package com.example.seteasecloudmusic.feature.player.di
 
 import com.example.seteasecloudmusic.feature.player.data.LyricsRepository
 import com.example.seteasecloudmusic.feature.player.data.repository.LyricRepositoryImpl
-import com.example.seteasecloudmusic.feature.player.domain.repository.ParsedLyricsRepository
+import com.example.seteasecloudmusic.core.lyric.ParsedLyricsRepository
 import com.example.seteasecloudmusic.feature.player.domain.repository.LyricRepository
 import dagger.Binds
 import dagger.Module

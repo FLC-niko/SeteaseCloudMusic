@@ -1,4 +1,4 @@
-package com.example.seteasecloudmusic.feature.main.navigation
+package com.example.seteasecloudmusic.core.ui.navigation
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -7,7 +7,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import kotlinx.coroutines.launch
 
 /** 绑定主列表状态以供 [NavigationScrollState] 监听滚动方向与边界。 */
 class BottomNavigationViewport internal constructor(val list: LazyListState)

@@ -5,9 +5,9 @@ import com.example.seteasecloudmusic.core.common.runCatchingCancellable
 import com.example.seteasecloudmusic.feature.player.data.parser.LrcParser
 import com.example.seteasecloudmusic.feature.player.data.parser.TtmlParser
 import com.example.seteasecloudmusic.feature.player.data.parser.YrcParser
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricSource
-import com.example.seteasecloudmusic.feature.player.domain.model.ParsedLyrics
-import com.example.seteasecloudmusic.feature.player.domain.repository.ParsedLyricsRepository
+import com.example.seteasecloudmusic.core.lyric.LyricSource
+import com.example.seteasecloudmusic.core.lyric.ParsedLyrics
+import com.example.seteasecloudmusic.core.lyric.ParsedLyricsRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred

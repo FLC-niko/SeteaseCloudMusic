@@ -138,6 +138,8 @@ dependencies {
     //hilt依赖注入框架
     implementation(libs.hilt.android)
     ksp(libs.hilt.android.compiler)
+    // Hilt 2.59.2 的 hiltJavaCompileDebug 默认内置 kotlin-metadata-jvm 仅支持到 2.3.0，
+    // 必须显式提升至 2.4.10 以解析高版本依赖产出的 Kotlin Metadata 2.4.0
     annotationProcessor("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.10")
 
     // Hilt 与 Compose Navigation 集成（提供 hiltViewModel()）

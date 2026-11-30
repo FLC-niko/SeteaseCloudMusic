@@ -594,6 +594,7 @@ private fun MethodSelectionPanel(
             )
             SwitchPreference(
                 title = "本地直连接口（免服务器）",
+                summary = "未出现问题不建议关闭，否则易触发账号风控",
                 checked = localDirectApiEnabled,
                 onCheckedChange = onLocalDirectApiChange
             )

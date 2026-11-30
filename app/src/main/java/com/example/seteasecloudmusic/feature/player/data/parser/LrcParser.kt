@@ -1,7 +1,7 @@
 package com.example.seteasecloudmusic.feature.player.data.parser
 
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricLine
-import com.example.seteasecloudmusic.feature.player.domain.model.LyricWord
+import com.example.seteasecloudmusic.core.lyric.LyricLine
+import com.example.seteasecloudmusic.core.lyric.LyricWord
 import kotlin.math.abs
 
 /** 标准 LRC 逐行歌词解析器，支持同时对齐翻译与罗马音时间轴。 */

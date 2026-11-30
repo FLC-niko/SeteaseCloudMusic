@@ -1,5 +1,11 @@
 package com.example.seteasecloudmusic.feature.player.presentation
 
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicLyricsToggleIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicMoreIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicPlaybackModeIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicQueueIcon
+import com.example.seteasecloudmusic.core.ui.components.AppleMusicVolumeHighIcon
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
