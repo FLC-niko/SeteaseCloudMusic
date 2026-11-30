@@ -269,7 +269,12 @@ fun TrackActionSheet(
             val downloadManager = remember { PlayerEntryPoints.downloadManagerOrNull() }
             val downloadTasks by (downloadManager?.tasksFlow?.collectAsState()
                 ?: remember { androidx.compose.runtime.mutableStateOf(emptyList()) })
+            val localTracks by (downloadManager?.localTracksFlow?.collectAsState()
+                ?: remember { androidx.compose.runtime.mutableStateOf(emptyList()) })
             val downloadTask = downloadTasks.firstOrNull { it.trackId == track.id }
+            val hasLocalMatch = remember(track.id, track.title, localTracks) {
+                downloadManager?.findAccessibleLocalMatch(track) != null
+            }
 
             Card(
                 colors = CardDefaults.defaultColors(color = colors.surfaceVariant),
@@ -337,6 +342,14 @@ fun TrackActionSheet(
                 )
 
                 // 4. 下载
+                val statusText = when {
+                    downloadTask?.status == DownloadStatus.PENDING -> "等待中"
+                    downloadTask?.status == DownloadStatus.DOWNLOADING -> "${downloadTask.progress}%"
+                    downloadTask?.status == DownloadStatus.FAILED -> "失败 · 重试"
+                    downloadTask?.status == DownloadStatus.PAUSED -> "已暂停"
+                    hasLocalMatch || downloadManager?.isLocalTrack(track) == true -> "已下载"
+                    else -> null
+                }
                 TrackActionItem(
                     icon = {
                         Icon(
@@ -347,19 +360,12 @@ fun TrackActionSheet(
                         )
                     },
                     title = "下载",
-                    badge = downloadTask?.let { task ->
+                    badge = statusText?.let { label ->
                         {
-                            val statusText = when (task.status) {
-                                DownloadStatus.PENDING -> "等待中"
-                                DownloadStatus.DOWNLOADING -> "${task.progress}%"
-                                DownloadStatus.COMPLETED -> "已下载"
-                                DownloadStatus.FAILED -> "失败 · 重试"
-                                DownloadStatus.PAUSED -> "已暂停"
-                            }
                             Text(
-                                text = statusText,
+                                text = label,
                                 style = MiuixTheme.textStyles.footnote1.copy(
-                                    color = if (task.status == DownloadStatus.FAILED) colors.accent else colors.textSecondary,
+                                    color = if (downloadTask?.status == DownloadStatus.FAILED) colors.accent else colors.textSecondary,
                                     fontSize = 12.sp
                                 )
                             )
@@ -375,7 +381,7 @@ fun TrackActionSheet(
                             }
                             else -> when (downloadManager.enqueue(track)) {
                                 DownloadEnqueueResult.ENQUEUED -> "已加入下载队列"
-                                DownloadEnqueueResult.ALREADY_DOWNLOADED -> "该歌曲已下载到本地"
+                                DownloadEnqueueResult.ALREADY_DOWNLOADED -> "本地已有该歌曲"
                                 DownloadEnqueueResult.ALREADY_IN_QUEUE -> "该歌曲已在下载队列中"
                                 DownloadEnqueueResult.ALREADY_LOCAL -> "该歌曲已是本地音频"
                             }

@@ -120,7 +120,9 @@ import com.example.seteasecloudmusic.feature.mine.domain.model.UserPlaylist
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val MineTextPrimary: Color
     @Composable
@@ -463,6 +465,11 @@ fun MineScreen(
                     val downloadManager = PlayerEntryPoints.downloadManagerOrNull()
                     if (downloadManager != null) {
                         item(key = "local_download_tasks") {
+                            LaunchedEffect(downloadManager) {
+                                withContext(Dispatchers.IO) {
+                                    downloadManager.pruneDeletedCompletedTasks()
+                                }
+                            }
                             val downloadTasks by downloadManager.tasksFlow.collectAsState()
                             if (downloadTasks.isNotEmpty()) {
                                 DownloadTasksSection(

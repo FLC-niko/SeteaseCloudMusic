@@ -115,16 +115,20 @@ class DownloadWorker(
             return@coroutineScope Result.success()
         }
 
-        if (downloadManager.isDownloadedOnDisk(task)) {
+        if (entryPoint.localMusicRepository().localTracksFlow.value.isEmpty()) {
+            runCatching { entryPoint.localMusicRepository().getLocalTracks(forceRefresh = false) }
+        }
+        val matchedLocal = downloadManager.findAccessibleLocalMatch(task.toMatchTrack())
+        if (matchedLocal != null) {
             taskStore.markCompleted(
                 trackId = trackId,
                 requestId = requestId,
                 fileName = task.fileName ?: "",
-                fileFormat = task.fileFormat ?: "",
+                fileFormat = matchedLocal.audioFormat?.lowercase() ?: task.fileFormat ?: "",
                 actualQuality = task.actualQuality,
-                mediaStoreUri = task.mediaStoreUri!!,
+                mediaStoreUri = matchedLocal.playableUrl ?: "",
                 relativePath = task.relativePath ?: DEFAULT_ROOT_PATH,
-                fileSizeBytes = task.fileSizeBytes
+                fileSizeBytes = matchedLocal.audioFileSizeBytes ?: task.fileSizeBytes
             )
             notifications.progress(requestId, 1, ::publishNotification)
             return@coroutineScope Result.success()

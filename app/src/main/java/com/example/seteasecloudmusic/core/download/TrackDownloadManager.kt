@@ -2,10 +2,14 @@ package com.example.seteasecloudmusic.core.download
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.example.seteasecloudmusic.core.local.LocalMusicRepository
+import com.example.seteasecloudmusic.core.local.LocalTrackMatcher
 import com.example.seteasecloudmusic.core.model.Track
 import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -25,9 +29,11 @@ import javax.inject.Singleton
 class TrackDownloadManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val taskStore: DownloadTaskStore,
-    private val playerSettingsManager: PlayerSettingsManager
+    private val playerSettingsManager: PlayerSettingsManager,
+    private val localMusicRepository: LocalMusicRepository
 ) {
     val tasksFlow: StateFlow<List<DownloadTask>> = taskStore.tasksFlow
+    val localTracksFlow: StateFlow<List<Track>> = localMusicRepository.localTracksFlow
 
     private val _eventsFlow = MutableSharedFlow<DownloadEvent>(extraBufferCapacity = 16)
     val eventsFlow: SharedFlow<DownloadEvent> = _eventsFlow.asSharedFlow()
@@ -43,21 +49,87 @@ class TrackDownloadManager @Inject constructor(
         return url.startsWith("content:") || url.startsWith("file:") || url.startsWith("/")
     }
 
+    /** 检查音频路径或 MediaStore URI 是否真实存在于存储中（排除已删除或移入回收站的条目）。 */
+    fun isUriAccessible(uriString: String?): Boolean {
+        val raw = uriString?.trim()?.takeIf { it.isNotBlank() } ?: return false
+        return when {
+            raw.startsWith("/") -> File(raw).let { it.isFile && it.length() > 0L }
+            raw.startsWith("file://") -> {
+                val filePath = Uri.parse(raw).path
+                !filePath.isNullOrBlank() && File(filePath).let { it.isFile && it.length() > 0L }
+            }
+            raw.startsWith("content://") -> isContentUriAccessible(Uri.parse(raw))
+            else -> false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isContentUriAccessible(uri: Uri): Boolean {
+        val projection = buildList {
+            add(MediaStore.MediaColumns.DATA)
+            add(MediaStore.MediaColumns.SIZE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(MediaStore.MediaColumns.IS_TRASHED)
+            }
+        }.toTypedArray()
+
+        val queryOk = runCatching {
+            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val trashedCol = cursor.getColumnIndex(MediaStore.MediaColumns.IS_TRASHED)
+                    if (trashedCol >= 0 && cursor.getInt(trashedCol) == 1) {
+                        return@use false
+                    }
+                }
+                val sizeCol = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                if (sizeCol >= 0 && !cursor.isNull(sizeCol) && cursor.getLong(sizeCol) <= 0L) {
+                    return@use false
+                }
+                val dataCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                val dataPath = if (dataCol >= 0) cursor.getString(dataCol) else null
+                if (!dataPath.isNullOrBlank()) {
+                    val file = File(dataPath)
+                    if (file.isFile) return@use file.length() > 0L
+                    if (!file.exists() && file.parentFile?.canRead() == true) {
+                        return@use false
+                    }
+                }
+                true
+            } ?: false
+        }.getOrDefault(false)
+
+        if (!queryOk) return false
+        return runCatching {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                afd.length != 0L
+            } == true
+        }.getOrDefault(false)
+    }
+
+    /** 在本地曲库中查找与 [track] 匹配且文件真实可访问的本地曲目，同时清理已失效的残留索引。 */
+    fun findAccessibleLocalMatch(track: Track): Track? {
+        return findAccessibleLocalMatch(
+            track = track,
+            localTracks = localMusicRepository.localTracksFlow.value,
+            isUriAccessible = ::isUriAccessible,
+            onStaleTrackFound = { staleId -> localMusicRepository.removeTracks(setOf(staleId)) }
+        )
+    }
+
+    /** 清理文件已被外部删除且本地曲库中也无匹配文件的已完成下载记录。 */
+    fun pruneDeletedCompletedTasks() {
+        val completedTasks = taskStore.tasksFlow.value.filter { it.status == DownloadStatus.COMPLETED }
+        for (task in completedTasks) {
+            if (!isUriAccessible(task.mediaStoreUri) && findAccessibleLocalMatch(task.toMatchTrack()) == null) {
+                taskStore.remove(task.trackId)
+            }
+        }
+    }
+
     fun isDownloadedOnDisk(task: DownloadTask): Boolean {
         if (task.status != DownloadStatus.COMPLETED) return false
-        val uriString = task.mediaStoreUri?.takeIf { it.isNotBlank() } ?: return false
-        return if (uriString.startsWith("content://")) {
-            runCatching {
-                context.contentResolver.openInputStream(Uri.parse(uriString))?.use { true } == true
-            }.getOrDefault(false)
-        } else {
-            val filePath = if (uriString.startsWith("file://")) {
-                Uri.parse(uriString).path
-            } else {
-                uriString
-            }
-            !filePath.isNullOrBlank() && File(filePath).isFile
-        }
+        return isUriAccessible(task.mediaStoreUri)
     }
 
     fun enqueue(
@@ -68,13 +140,11 @@ class TrackDownloadManager @Inject constructor(
             return DownloadEnqueueResult.ALREADY_LOCAL
         }
         val existing = taskStore.getByTrackId(track.id)
-        if (existing != null) {
-            if (isDownloadedOnDisk(existing)) {
-                return DownloadEnqueueResult.ALREADY_DOWNLOADED
-            }
-            if (existing.status in DownloadTaskStore.ACTIVE_STATES) {
-                return DownloadEnqueueResult.ALREADY_IN_QUEUE
-            }
+        if (existing != null && existing.status in DownloadTaskStore.ACTIVE_STATES) {
+            return DownloadEnqueueResult.ALREADY_IN_QUEUE
+        }
+        if (findAccessibleLocalMatch(track) != null) {
+            return DownloadEnqueueResult.ALREADY_DOWNLOADED
         }
 
         val requestId = UUID.randomUUID()
@@ -107,15 +177,13 @@ class TrackDownloadManager @Inject constructor(
                 continue
             }
             val existing = taskStore.getByTrackId(track.id)
-            if (existing != null) {
-                if (isDownloadedOnDisk(existing)) {
-                    alreadyDownloaded++
-                    continue
-                }
-                if (existing.status in DownloadTaskStore.ACTIVE_STATES) {
-                    alreadyInQueue++
-                    continue
-                }
+            if (existing != null && existing.status in DownloadTaskStore.ACTIVE_STATES) {
+                alreadyInQueue++
+                continue
+            }
+            if (findAccessibleLocalMatch(track) != null) {
+                alreadyDownloaded++
+                continue
             }
             val requestId = UUID.randomUUID()
             val task = buildTask(
@@ -152,7 +220,7 @@ class TrackDownloadManager @Inject constructor(
 
     fun resume(trackId: Long): Boolean {
         val task = taskStore.getByTrackId(trackId) ?: return false
-        if (isDownloadedOnDisk(task)) return false
+        if (findAccessibleLocalMatch(task.toMatchTrack()) != null) return false
         val requestId = UUID.randomUUID()
         val downloadDir = playerSettingsManager.downloadDirectoryPath.value
         val refreshed = task.copy(
@@ -257,5 +325,24 @@ class TrackDownloadManager @Inject constructor(
         private const val WORK_NAME_PREFIX = "download_track_"
         private const val WORK_TAG = "track_download"
         const val DEFAULT_PLAYLIST_NAME = "默认下载"
+
+        internal fun findAccessibleLocalMatch(
+            track: Track,
+            localTracks: List<Track>,
+            isUriAccessible: (String?) -> Boolean,
+            onStaleTrackFound: (Long) -> Unit = {}
+        ): Track? {
+            if (localTracks.isEmpty()) return null
+            val candidates = localTracks.toMutableList()
+            while (candidates.isNotEmpty()) {
+                val matched = LocalTrackMatcher.findMatchingLocalTrack(track, candidates) ?: return null
+                if (isUriAccessible(matched.playableUrl)) {
+                    return matched
+                }
+                onStaleTrackFound(matched.id)
+                candidates.removeAll { it.id == matched.id }
+            }
+            return null
+        }
     }
 }

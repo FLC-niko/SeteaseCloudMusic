@@ -1,5 +1,8 @@
 package com.example.seteasecloudmusic.core.download
 
+import com.example.seteasecloudmusic.core.model.Album
+import com.example.seteasecloudmusic.core.model.Artist
+import com.example.seteasecloudmusic.core.model.Track
 import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
 
 /** 后台下载任务状态。 */
@@ -65,4 +68,19 @@ sealed interface DownloadEvent {
         val title: String,
         val reason: String
     ) : DownloadEvent
+}
+
+/** 将下载任务转换为供 [com.example.seteasecloudmusic.core.local.LocalTrackMatcher] 匹配的曲目信息。 */
+fun DownloadTask.toMatchTrack(): Track {
+    val parsedArtists = artist.split('/')
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .map { Artist(id = 0L, name = it) }
+    return Track(
+        id = trackId,
+        title = title,
+        artists = parsedArtists,
+        album = Album(id = 0L, title = album),
+        durationMs = durationMs.takeIf { it > 0L }
+    )
 }

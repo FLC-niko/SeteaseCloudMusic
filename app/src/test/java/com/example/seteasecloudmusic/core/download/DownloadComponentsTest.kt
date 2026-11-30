@@ -1,5 +1,8 @@
 package com.example.seteasecloudmusic.core.download
 
+import com.example.seteasecloudmusic.core.model.Album
+import com.example.seteasecloudmusic.core.model.Artist
+import com.example.seteasecloudmusic.core.model.Track
 import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
 import com.example.seteasecloudmusic.feature.player.domain.model.LyricLine
 import com.example.seteasecloudmusic.feature.player.domain.model.LyricSource
@@ -212,5 +215,59 @@ class DownloadComponentsTest {
             DownloadPublishTarget.DirectFile("/storage/emulated/0/CustomFolder"),
             DownloadPathResolver.resolve("/storage/emulated/0/CustomFolder/")
         )
+    }
+
+    @Test
+    fun findAccessibleLocalMatch_matchesExistingAndEvictsDeletedTracks() {
+        val online = Track(
+            id = 1001L,
+            title = "晴天",
+            artists = listOf(Artist(id = 1L, name = "周杰伦")),
+            album = Album(id = 10L, title = "叶惠美"),
+            durationMs = 269_000L
+        )
+        val deletedLocal = Track(
+            id = 9001L,
+            title = "晴天",
+            artists = listOf(Artist(id = 91L, name = "周杰伦")),
+            album = Album(id = 92L, title = "叶惠美"),
+            durationMs = 269_000L,
+            playableUrl = "/storage/emulated/0/Music/晴天 - 周杰伦.flac",
+            audioQualityLevel = "local"
+        )
+        val validLocal = deletedLocal.copy(
+            id = 9002L,
+            playableUrl = "/storage/emulated/0/Download/晴天 - 周杰伦.mp3"
+        )
+
+        // 1. Existing local copy matches even without download history
+        val foundExisting = TrackDownloadManager.findAccessibleLocalMatch(
+            track = online,
+            localTracks = listOf(validLocal),
+            isUriAccessible = { it == validLocal.playableUrl }
+        )
+        assertEquals(9002L, foundExisting?.id)
+
+        // 2. Deleted local copy is evicted and returns null so song can be re-downloaded
+        val evictedOnly = mutableListOf<Long>()
+        val notFoundAfterDelete = TrackDownloadManager.findAccessibleLocalMatch(
+            track = online,
+            localTracks = listOf(deletedLocal),
+            isUriAccessible = { false },
+            onStaleTrackFound = { evictedOnly += it }
+        )
+        assertNull(notFoundAfterDelete)
+        assertEquals(listOf(9001L), evictedOnly)
+
+        // 3. Stale first match is evicted and falls through to second accessible copy
+        val evictedFirst = mutableListOf<Long>()
+        val fallbackValid = TrackDownloadManager.findAccessibleLocalMatch(
+            track = online,
+            localTracks = listOf(deletedLocal, validLocal),
+            isUriAccessible = { it == validLocal.playableUrl },
+            onStaleTrackFound = { evictedFirst += it }
+        )
+        assertEquals(9002L, fallbackValid?.id)
+        assertEquals(listOf(9001L), evictedFirst)
     }
 }

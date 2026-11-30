@@ -48,8 +48,14 @@ object LocalMusicScanner {
         }
         val projection = projectionList.toTypedArray()
 
-        // 过滤最小时长（ms）：排除小于 5 秒的提示音与录音碎片，放宽 IS_MUSIC 以防部分系统误标
-        val selection = "${MediaStore.Audio.Media.DURATION} >= 5000"
+        // 过滤最小时长（ms）与回收站/待提交条目：排除小于 5 秒的提示音、未发布文件及已移入回收站的音频
+        val selection = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                "${MediaStore.Audio.Media.DURATION} >= 5000 AND ${MediaStore.MediaColumns.IS_PENDING} = 0 AND ${MediaStore.MediaColumns.IS_TRASHED} = 0"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                "${MediaStore.Audio.Media.DURATION} >= 5000 AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
+            else -> "${MediaStore.Audio.Media.DURATION} >= 5000"
+        }
         val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
 
         val queryUri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -94,11 +100,16 @@ object LocalMusicScanner {
                     val mimeType = if (mimeCol >= 0) cursor.getString(mimeCol) else null
                     val rawBitrate = if (bitrateCol >= 0) cursor.getInt(bitrateCol).takeIf { it > 0 } else null
 
+                    val physicalFile = dataPath.takeIf { it.isNotBlank() }?.let(::File)
+                    if (physicalFile != null && !physicalFile.exists() && physicalFile.parentFile?.canRead() == true) {
+                        continue
+                    }
+
                     // 生成 MediaStore Content Uri 作为作用域存储下的兜底播放地址
                     val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, mediaId)
 
                     // 优先提供可用直链
-                    val playableUrl = if (dataPath.isNotBlank() && (File(dataPath).canRead() || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) {
+                    val playableUrl = if (physicalFile != null && physicalFile.isFile && physicalFile.canRead()) {
                         dataPath
                     } else {
                         contentUri.toString()
