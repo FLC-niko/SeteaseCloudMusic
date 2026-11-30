@@ -3,7 +3,6 @@ package com.example.seteasecloudmusic.feature.auth.presentation
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,7 +52,6 @@ import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.Close
-import top.yukonga.miuix.kmp.icon.extended.Music
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 private enum class AudioQualityDialogTarget(val dialogTitle: String) {
@@ -312,30 +309,12 @@ private fun Header(onDismiss: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(colors.accentSubtle)
-                    .border(1.dp, colors.accent.copy(alpha = 0.30f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = MiuixIcons.Music,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            Spacer(modifier = Modifier.size(10.dp))
-            Text(
-                text = "账户与设置",
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary
-            )
-        }
+        Text(
+            text = "账户与设置",
+            fontSize = 21.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.textPrimary
+        )
 
         IconButton(
             onClick = onDismiss,
