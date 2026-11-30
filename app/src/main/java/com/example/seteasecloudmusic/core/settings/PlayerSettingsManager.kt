@@ -18,7 +18,7 @@ enum class AppThemeMode(
     DARK("深色模式", "始终使用深色外观")
 }
 
-/** 在线播放可选音质等级及其服务端 `levelKey` 与展示文案映射。 */
+/** 在线播放与下载可选音质等级及其服务端 `levelKey` 与展示文案映射。 */
 enum class OnlineAudioQuality(
     val title: String,
     val levelKey: String,
@@ -45,6 +45,7 @@ enum class OnlineAudioQuality(
 
 /**
  * 播放器与全局偏好设置管理器，基于 SharedPreferences 持久化并通过 StateFlow 对外广播变更。
+ * 设置项按四大领域组织：播放与歌词、下载与本地、外观与显示、通用与高级。
  */
 @Singleton
 class PlayerSettingsManager @Inject constructor(
@@ -56,8 +57,17 @@ class PlayerSettingsManager @Inject constructor(
 
     private val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 
-    private val _audioQuality = MutableStateFlow(loadSavedAudioQuality())
-    val audioQuality: StateFlow<OnlineAudioQuality> = _audioQuality.asStateFlow()
+    // region 1. 播放与歌词
+
+    private val _wifiAudioQuality = MutableStateFlow(
+        loadSavedQuality(KEY_WIFI_AUDIO_QUALITY, DEFAULT_WIFI_AUDIO_QUALITY)
+    )
+    val wifiAudioQuality: StateFlow<OnlineAudioQuality> = _wifiAudioQuality.asStateFlow()
+
+    private val _cellularAudioQuality = MutableStateFlow(
+        loadSavedQuality(KEY_CELLULAR_AUDIO_QUALITY, DEFAULT_CELLULAR_AUDIO_QUALITY)
+    )
+    val cellularAudioQuality: StateFlow<OnlineAudioQuality> = _cellularAudioQuality.asStateFlow()
 
     private val _bluetoothLyricsEnabled = MutableStateFlow(loadSavedBluetoothLyrics())
     val bluetoothLyricsEnabled: StateFlow<Boolean> = _bluetoothLyricsEnabled.asStateFlow()
@@ -65,14 +75,24 @@ class PlayerSettingsManager @Inject constructor(
     private val _superLyricApiEnabled = MutableStateFlow(loadSavedSuperLyricApi())
     val superLyricApiEnabled: StateFlow<Boolean> = _superLyricApiEnabled.asStateFlow()
 
-    private val _playlistDetailStyle = MutableStateFlow(loadSavedPlaylistDetailStyle())
-    val playlistDetailStyle: StateFlow<String> = _playlistDetailStyle.asStateFlow()
+    // endregion
 
-    private val _predictiveBackEnabled = MutableStateFlow(loadSavedPredictiveBack())
-    val predictiveBackEnabled: StateFlow<Boolean> = _predictiveBackEnabled.asStateFlow()
+    // region 2. 下载与本地
 
-    private val _localDirectApiEnabled = MutableStateFlow(loadSavedLocalDirectApi())
-    val localDirectApiEnabled: StateFlow<Boolean> = _localDirectApiEnabled.asStateFlow()
+    private val _downloadAudioQuality = MutableStateFlow(
+        loadSavedQuality(KEY_DOWNLOAD_AUDIO_QUALITY, DEFAULT_DOWNLOAD_AUDIO_QUALITY)
+    )
+    val downloadAudioQuality: StateFlow<OnlineAudioQuality> = _downloadAudioQuality.asStateFlow()
+
+    private val _downloadDirectoryPath = MutableStateFlow(loadSavedDownloadDirectory())
+    val downloadDirectoryPath: StateFlow<String> = _downloadDirectoryPath.asStateFlow()
+
+    private val _scanDirectories = MutableStateFlow(loadSavedScanDirectories())
+    val scanDirectories: StateFlow<List<String>> = _scanDirectories.asStateFlow()
+
+    // endregion
+
+    // region 3. 外观与显示
 
     private val _themeMode = MutableStateFlow(loadSavedThemeMode())
     val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
@@ -86,11 +106,87 @@ class PlayerSettingsManager @Inject constructor(
     private val _liquidGlassOpacity = MutableStateFlow(loadSavedLiquidGlassOpacity())
     val liquidGlassOpacity: StateFlow<Float> = _liquidGlassOpacity.asStateFlow()
 
-    private val _downloadDirectoryPath = MutableStateFlow(loadSavedDownloadDirectory())
-    val downloadDirectoryPath: StateFlow<String> = _downloadDirectoryPath.asStateFlow()
+    private val _playlistDetailStyle = MutableStateFlow(loadSavedPlaylistDetailStyle())
+    val playlistDetailStyle: StateFlow<String> = _playlistDetailStyle.asStateFlow()
 
-    private val _scanDirectories = MutableStateFlow(loadSavedScanDirectories())
-    val scanDirectories: StateFlow<List<String>> = _scanDirectories.asStateFlow()
+    // endregion
+
+    // region 4. 通用与高级
+
+    private val _predictiveBackEnabled = MutableStateFlow(loadSavedPredictiveBack())
+    val predictiveBackEnabled: StateFlow<Boolean> = _predictiveBackEnabled.asStateFlow()
+
+    private val _localDirectApiEnabled = MutableStateFlow(loadSavedLocalDirectApi())
+    val localDirectApiEnabled: StateFlow<Boolean> = _localDirectApiEnabled.asStateFlow()
+
+    // endregion
+
+    // region Setters — 播放与歌词
+
+    fun setWifiAudioQuality(quality: OnlineAudioQuality) {
+        _wifiAudioQuality.value = quality
+        prefs.edit().putString(KEY_WIFI_AUDIO_QUALITY, quality.name).apply()
+    }
+
+    fun setCellularAudioQuality(quality: OnlineAudioQuality) {
+        _cellularAudioQuality.value = quality
+        prefs.edit().putString(KEY_CELLULAR_AUDIO_QUALITY, quality.name).apply()
+    }
+
+    fun resolvePlaybackAudioQuality(isCellular: Boolean): OnlineAudioQuality {
+        return if (isCellular) _cellularAudioQuality.value else _wifiAudioQuality.value
+    }
+
+    fun setPlaybackAudioQualityForNetwork(isCellular: Boolean, quality: OnlineAudioQuality) {
+        if (isCellular) {
+            setCellularAudioQuality(quality)
+        } else {
+            setWifiAudioQuality(quality)
+        }
+    }
+
+    fun setBluetoothLyricsEnabled(enabled: Boolean) {
+        _bluetoothLyricsEnabled.value = enabled
+        prefs.edit().putBoolean(KEY_BLUETOOTH_LYRICS, enabled).apply()
+    }
+
+    fun setSuperLyricApiEnabled(enabled: Boolean) {
+        _superLyricApiEnabled.value = enabled
+        prefs.edit().putBoolean(KEY_SUPER_LYRIC_API, enabled).apply()
+    }
+
+    // endregion
+
+    // region Setters — 下载与本地
+
+    fun setDownloadAudioQuality(quality: OnlineAudioQuality) {
+        _downloadAudioQuality.value = quality
+        prefs.edit().putString(KEY_DOWNLOAD_AUDIO_QUALITY, quality.name).apply()
+    }
+
+    fun setDownloadDirectoryPath(path: String) {
+        val normalized = normalizeDirectoryPath(path).ifBlank { DEFAULT_DOWNLOAD_DIRECTORY }
+        _downloadDirectoryPath.value = normalized
+        prefs.edit().putString(KEY_DOWNLOAD_DIRECTORY, normalized).apply()
+    }
+
+    fun setScanDirectories(directories: List<String>) {
+        val normalized = directories
+            .map { normalizeDirectoryPath(it) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .ifEmpty { DEFAULT_SCAN_DIRECTORIES }
+        _scanDirectories.value = normalized
+        prefs.edit().putString(KEY_SCAN_DIRECTORIES, normalized.joinToString("\n")).apply()
+    }
+
+    fun resetScanDirectoriesToDefault() {
+        setScanDirectories(DEFAULT_SCAN_DIRECTORIES)
+    }
+
+    // endregion
+
+    // region Setters — 外观与显示
 
     fun setThemeMode(mode: AppThemeMode) {
         _themeMode.value = mode
@@ -119,25 +215,14 @@ class PlayerSettingsManager @Inject constructor(
         }
     }
 
-    fun setAudioQuality(quality: OnlineAudioQuality) {
-        _audioQuality.value = quality
-        prefs.edit().putString(KEY_AUDIO_QUALITY, quality.name).apply()
-    }
-
-    fun setBluetoothLyricsEnabled(enabled: Boolean) {
-        _bluetoothLyricsEnabled.value = enabled
-        prefs.edit().putBoolean(KEY_BLUETOOTH_LYRICS, enabled).apply()
-    }
-
-    fun setSuperLyricApiEnabled(enabled: Boolean) {
-        _superLyricApiEnabled.value = enabled
-        prefs.edit().putBoolean(KEY_SUPER_LYRIC_API, enabled).apply()
-    }
-
     fun setPlaylistDetailStyle(styleId: String) {
         _playlistDetailStyle.value = styleId
         prefs.edit().putString(KEY_PLAYLIST_STYLE, styleId).apply()
     }
+
+    // endregion
+
+    // region Setters — 通用与高级
 
     fun setPredictiveBackEnabled(enabled: Boolean) {
         _predictiveBackEnabled.value = enabled
@@ -149,33 +234,21 @@ class PlayerSettingsManager @Inject constructor(
         prefs.edit().putBoolean(KEY_LOCAL_DIRECT_API, enabled).apply()
     }
 
-    fun setDownloadDirectoryPath(path: String) {
-        val normalized = normalizeDirectoryPath(path).ifBlank { DEFAULT_DOWNLOAD_DIRECTORY }
-        _downloadDirectoryPath.value = normalized
-        prefs.edit().putString(KEY_DOWNLOAD_DIRECTORY, normalized).apply()
-    }
+    // endregion
 
-    fun setScanDirectories(directories: List<String>) {
-        val normalized = directories
-            .map { normalizeDirectoryPath(it) }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .ifEmpty { DEFAULT_SCAN_DIRECTORIES }
-        _scanDirectories.value = normalized
-        prefs.edit().putString(KEY_SCAN_DIRECTORIES, normalized.joinToString("\n")).apply()
-    }
+    // region Loaders
 
-    fun resetScanDirectoriesToDefault() {
-        setScanDirectories(DEFAULT_SCAN_DIRECTORIES)
-    }
-
-    private fun loadSavedAudioQuality(): OnlineAudioQuality {
-        val name = prefs.getString(KEY_AUDIO_QUALITY, OnlineAudioQuality.STANDARD.name)
-        return try {
-            OnlineAudioQuality.valueOf(name ?: OnlineAudioQuality.STANDARD.name)
-        } catch (e: Exception) {
-            OnlineAudioQuality.STANDARD
-        }
+    private fun loadSavedQuality(
+        key: String,
+        defaultQuality: OnlineAudioQuality
+    ): OnlineAudioQuality {
+        val savedSpecific = prefs.getString(key, null)
+        val legacyQuality = prefs.getString(KEY_AUDIO_QUALITY, null)
+        return resolveInitialQuality(
+            savedSpecificName = savedSpecific,
+            legacyQualityName = legacyQuality,
+            defaultQuality = defaultQuality
+        )
     }
 
     private fun loadSavedBluetoothLyrics(): Boolean {
@@ -186,16 +259,23 @@ class PlayerSettingsManager @Inject constructor(
         return prefs.getBoolean(KEY_SUPER_LYRIC_API, true)
     }
 
-    private fun loadSavedPlaylistDetailStyle(): String {
-        return prefs.getString(KEY_PLAYLIST_STYLE, "apple_music") ?: "apple_music"
+    private fun loadSavedDownloadDirectory(): String {
+        val saved = prefs.getString(KEY_DOWNLOAD_DIRECTORY, null)
+        return saved?.let(::normalizeDirectoryPath)?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_DOWNLOAD_DIRECTORY
     }
 
-    private fun loadSavedPredictiveBack(): Boolean {
-        return prefs.getBoolean(KEY_PREDICTIVE_BACK, true)
-    }
-
-    private fun loadSavedLocalDirectApi(): Boolean {
-        return prefs.getBoolean(KEY_LOCAL_DIRECT_API, true)
+    private fun loadSavedScanDirectories(): List<String> {
+        if (!prefs.contains(KEY_SCAN_DIRECTORIES)) {
+            return DEFAULT_SCAN_DIRECTORIES
+        }
+        val raw = prefs.getString(KEY_SCAN_DIRECTORIES, null).orEmpty()
+        return raw.lineSequence()
+            .map(::normalizeDirectoryPath)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .toList()
+            .ifEmpty { DEFAULT_SCAN_DIRECTORIES }
     }
 
     private fun loadSavedThemeMode(): AppThemeMode {
@@ -224,39 +304,66 @@ class PlayerSettingsManager @Inject constructor(
         }
     }
 
-    private fun loadSavedDownloadDirectory(): String {
-        val saved = prefs.getString(KEY_DOWNLOAD_DIRECTORY, null)
-        return saved?.let(::normalizeDirectoryPath)?.takeIf { it.isNotBlank() }
-            ?: DEFAULT_DOWNLOAD_DIRECTORY
+    private fun loadSavedPlaylistDetailStyle(): String {
+        return prefs.getString(KEY_PLAYLIST_STYLE, "apple_music") ?: "apple_music"
     }
 
-    private fun loadSavedScanDirectories(): List<String> {
-        if (!prefs.contains(KEY_SCAN_DIRECTORIES)) {
-            return DEFAULT_SCAN_DIRECTORIES
-        }
-        val raw = prefs.getString(KEY_SCAN_DIRECTORIES, null).orEmpty()
-        return raw.lineSequence()
-            .map(::normalizeDirectoryPath)
-            .filter { it.isNotBlank() }
-            .distinct()
-            .toList()
-            .ifEmpty { DEFAULT_SCAN_DIRECTORIES }
+    private fun loadSavedPredictiveBack(): Boolean {
+        return prefs.getBoolean(KEY_PREDICTIVE_BACK, true)
     }
+
+    private fun loadSavedLocalDirectApi(): Boolean {
+        return prefs.getBoolean(KEY_LOCAL_DIRECT_API, true)
+    }
+
+    // endregion
 
     companion object {
-        private const val PREF_NAME = "app_settings_prefs"                     // 全局设置 SharedPreferences 文件名
-        private const val KEY_AUDIO_QUALITY = "player_audio_quality"           // 在线音质偏好 Key（默认 OnlineAudioQuality.STANDARD）
+        private const val PREF_NAME = "app_settings_prefs" // 全局设置 SharedPreferences 文件名
+
+        // 1. 播放与歌词 Keys（保留 KEY_AUDIO_QUALITY 作为老版本单音质设置无损迁移 Key）
+        private const val KEY_AUDIO_QUALITY = "player_audio_quality"
+        private const val KEY_WIFI_AUDIO_QUALITY = "player_audio_quality_wifi"
+        private const val KEY_CELLULAR_AUDIO_QUALITY = "player_audio_quality_cellular"
         private const val KEY_BLUETOOTH_LYRICS = "player_bluetooth_lyrics"     // 蓝牙歌词推送开关 Key（默认 false）
         private const val KEY_SUPER_LYRIC_API = "player_super_lyric_api"       // 超级歌词/状态栏歌词开关 Key（默认 true）
-        private const val KEY_PLAYLIST_STYLE = "playlist_detail_style"         // 歌单详情页样式标识 Key（默认 "apple_music"）
-        private const val KEY_PREDICTIVE_BACK = "predictive_back_enabled"      // 预测性返回手势开关 Key（默认 true）
-        private const val KEY_LOCAL_DIRECT_API = "local_direct_api_enabled"    // 本地直连接口开关 Key（默认 true）
-        private const val KEY_THEME_MODE = "app_theme_mode"                    // 应用深浅主题模式 Key（默认 AppThemeMode.SYSTEM）
-        private const val KEY_TOP_AMBIENT_ENABLED = "top_ambient_enabled"      // 顶部氛围背景开关 Key（默认 true）
-        private const val KEY_TOP_AMBIENT_COLOR_ARGB = "top_ambient_color_argb"// 顶部氛围背景色 ARGB 整数值 Key
-        private const val KEY_LIQUID_GLASS_OPACITY = "liquid_glass_opacity_level" // 液态玻璃通透度/磨砂调节值 Key（[-1f, 1f]，默认 0f）
+
+        // 2. 下载与本地 Keys
+        private const val KEY_DOWNLOAD_AUDIO_QUALITY = "download_audio_quality"
         private const val KEY_DOWNLOAD_DIRECTORY = "download_directory_path"    // 歌曲下载保存目录 Key
         private const val KEY_SCAN_DIRECTORIES = "local_scan_directories"       // 本地音乐扫描目录列表 Key（换行分隔）
+
+        // 3. 外观与显示 Keys
+        private const val KEY_THEME_MODE = "app_theme_mode"                     // 应用深浅主题模式 Key（默认 AppThemeMode.SYSTEM）
+        private const val KEY_TOP_AMBIENT_ENABLED = "top_ambient_enabled"       // 顶部氛围背景开关 Key（默认 true）
+        private const val KEY_TOP_AMBIENT_COLOR_ARGB = "top_ambient_color_argb" // 顶部氛围背景色 ARGB 整数值 Key
+        private const val KEY_LIQUID_GLASS_OPACITY = "liquid_glass_opacity_level" // 液态玻璃通透度/磨砂调节值 Key（[-1f, 1f]，默认 0f）
+        private const val KEY_PLAYLIST_STYLE = "playlist_detail_style"          // 歌单详情页样式标识 Key（默认 "apple_music"）
+
+        // 4. 通用与高级 Keys
+        private const val KEY_PREDICTIVE_BACK = "predictive_back_enabled"       // 预测性返回手势开关 Key（默认 true）
+        private const val KEY_LOCAL_DIRECT_API = "local_direct_api_enabled"     // 本地直连接口开关 Key（默认 true）
+
+        /** 全新安装下三项音质的默认档位。 */
+        val DEFAULT_WIFI_AUDIO_QUALITY: OnlineAudioQuality = OnlineAudioQuality.HIGH
+        val DEFAULT_CELLULAR_AUDIO_QUALITY: OnlineAudioQuality = OnlineAudioQuality.STANDARD
+        val DEFAULT_DOWNLOAD_AUDIO_QUALITY: OnlineAudioQuality = OnlineAudioQuality.LOSSLESS
+
+        /**
+         * 解析音质初始值：优先读取新分项 Key，缺失时无损继承老版本单音质 Key，均缺失或非法时回落默认值。
+         */
+        internal fun resolveInitialQuality(
+            savedSpecificName: String?,
+            legacyQualityName: String?,
+            defaultQuality: OnlineAudioQuality
+        ): OnlineAudioQuality {
+            val candidate = savedSpecificName ?: legacyQualityName ?: return defaultQuality
+            return try {
+                OnlineAudioQuality.valueOf(candidate)
+            } catch (_: Exception) {
+                defaultQuality
+            }
+        }
 
         /** 默认下载保存目录与默认扫描目录之一。 */
         const val DEFAULT_DOWNLOAD_DIRECTORY = "/storage/emulated/0/Music/"

@@ -39,6 +39,10 @@ class NetworkMonitor @Inject constructor(
     private val _isOnline = MutableStateFlow(checkOnlineStatus())
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
+    // 当前活跃网络是否为蜂窝移动网络（Wi-Fi 与有线以太网优先）
+    private val _isCellularNetwork = MutableStateFlow(checkIsCellularNetwork())
+    val isCellularNetwork: StateFlow<Boolean> = _isCellularNetwork.asStateFlow()
+
     // 是否展示离线重试弹窗
     private val _showOfflineDialog = MutableStateFlow(false)
     val showOfflineDialog: StateFlow<Boolean> = _showOfflineDialog.asStateFlow()
@@ -78,7 +82,9 @@ class NetworkMonitor @Inject constructor(
         offlineCheckJob = scope.launch {
             delay(delayMillis)
             val online = checkOnlineStatus()
+            val isCellular = checkIsCellularNetwork()
             _isOnline.value = online
+            _isCellularNetwork.value = isCellular
             if (!online) {
                 _showOfflineDialog.value = true
             }
@@ -91,8 +97,10 @@ class NetworkMonitor @Inject constructor(
             offlineCheckJob?.cancel()
             val wasOffline = !_isOnline.value
             val online = checkOnlineStatus()
-            android.util.Log.d("NetworkMonitor", "onAvailable: online=$online, wasOffline=$wasOffline")
+            val isCellular = checkIsCellularNetwork()
+            android.util.Log.d("NetworkMonitor", "onAvailable: online=$online, wasOffline=$wasOffline, cellular=$isCellular")
             _isOnline.value = online
+            _isCellularNetwork.value = isCellular
             _networkChanged.tryEmit(Unit)
             if (online && wasOffline && _showOfflineDialog.value) {
                 // 网络恢复时等待路由稳定后再触发重试（ms）
@@ -116,8 +124,14 @@ class NetworkMonitor @Inject constructor(
             val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             val validated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             val online = hasInternet && validated
-            android.util.Log.d("NetworkMonitor", "onCapabilitiesChanged: hasInternet=$hasInternet, validated=$validated")
+            val isCellular = isCellularCapabilities(
+                hasWifi = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+                hasEthernet = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+                hasCellular = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+            )
+            android.util.Log.d("NetworkMonitor", "onCapabilitiesChanged: hasInternet=$hasInternet, validated=$validated, cellular=$isCellular")
             _isOnline.value = online
+            _isCellularNetwork.value = isCellular
             if (!hasInternet) {
                 // 同样走防抖路径，与 onLost 保持一致的判定口径
                 scheduleOfflineCheck()
@@ -147,6 +161,19 @@ class NetworkMonitor @Inject constructor(
         val activeNetwork = connectivityManager?.activeNetwork ?: return false
         val caps = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    /**
+     * 检查当前活跃网络是否为蜂窝移动网络（Wi-Fi / 有线网络优先，同时开启 VPN 时不误判）。
+     */
+    fun checkIsCellularNetwork(): Boolean {
+        val activeNetwork = connectivityManager?.activeNetwork ?: return false
+        val caps = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
+        return isCellularCapabilities(
+            hasWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+            hasEthernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+            hasCellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        )
     }
 
     /**
@@ -183,6 +210,7 @@ class NetworkMonitor @Inject constructor(
             delay(400)
             val online = checkOnlineStatus()
             _isOnline.value = online
+            _isCellularNetwork.value = checkIsCellularNetwork()
 
             if (online) {
                 activeCustomRetryAction?.invoke()
@@ -196,5 +224,16 @@ class NetworkMonitor @Inject constructor(
                 _isRetrying.value = false
             }
         }
+    }
+
+    companion object {
+        /**
+         * 判定网络传输类型是否属于蜂窝移动网络：仅当存在蜂窝传输且不存在 Wi-Fi 或以太网传输时返回 true。
+         */
+        internal fun isCellularCapabilities(
+            hasWifi: Boolean,
+            hasEthernet: Boolean,
+            hasCellular: Boolean
+        ): Boolean = hasCellular && !hasWifi && !hasEthernet
     }
 }

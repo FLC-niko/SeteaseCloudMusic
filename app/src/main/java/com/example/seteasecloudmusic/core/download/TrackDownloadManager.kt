@@ -151,7 +151,7 @@ class TrackDownloadManager @Inject constructor(
         val task = buildTask(
             track = track,
             playlistName = playlistName,
-            requestedQuality = playerSettingsManager.audioQuality.value.levelKey,
+            requestedQuality = playerSettingsManager.downloadAudioQuality.value.levelKey,
             requestId = requestId.toString(),
             createdAt = existing?.createdAt ?: System.currentTimeMillis()
         )
@@ -169,7 +169,7 @@ class TrackDownloadManager @Inject constructor(
         var alreadyInQueue = 0
         var localSkipped = 0
         val toEnqueue = mutableListOf<Pair<DownloadTask, UUID>>()
-        val preferredQuality = playerSettingsManager.audioQuality.value.levelKey
+        val preferredQuality = playerSettingsManager.downloadAudioQuality.value.levelKey
 
         for (track in uniqueTracks) {
             if (isLocalTrack(track)) {
@@ -227,7 +227,7 @@ class TrackDownloadManager @Inject constructor(
             status = DownloadStatus.PENDING,
             progress = 0,
             downloadDirectory = downloadDir,
-            requestedQuality = playerSettingsManager.audioQuality.value.levelKey,
+            requestedQuality = playerSettingsManager.downloadAudioQuality.value.levelKey,
             errorMessage = null,
             requestId = requestId.toString(),
             updatedAt = System.currentTimeMillis()

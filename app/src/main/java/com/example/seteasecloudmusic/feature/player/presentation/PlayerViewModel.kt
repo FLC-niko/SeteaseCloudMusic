@@ -2,6 +2,7 @@ package com.example.seteasecloudmusic.feature.player.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.seteasecloudmusic.core.network.NetworkMonitor
 import com.example.seteasecloudmusic.core.player.MusicPlayerController
 import com.example.seteasecloudmusic.core.player.PlaybackMode
 import com.example.seteasecloudmusic.core.player.PlaybackState
@@ -15,8 +16,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -33,7 +37,8 @@ import javax.inject.Inject
 class PlayerViewModel @Inject constructor(
     val controller: MusicPlayerController,
     private val getLyricsUseCase: GetLyricsUseCase,
-    val playerSettingsManager: PlayerSettingsManager
+    val playerSettingsManager: PlayerSettingsManager,
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     val playbackState: StateFlow<PlaybackState> = controller.playbackState
@@ -117,11 +122,26 @@ class PlayerViewModel @Inject constructor(
         ensureServiceConnected()
     }
 
-    val currentAudioQuality: StateFlow<OnlineAudioQuality> = playerSettingsManager.audioQuality
+    val currentAudioQuality: StateFlow<OnlineAudioQuality> = combine(
+        networkMonitor.isCellularNetwork,
+        playerSettingsManager.wifiAudioQuality,
+        playerSettingsManager.cellularAudioQuality
+    ) { isCellular, wifiQuality, cellularQuality ->
+        if (isCellular) cellularQuality else wifiQuality
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = playerSettingsManager.resolvePlaybackAudioQuality(
+            networkMonitor.checkIsCellularNetwork()
+        )
+    )
 
     fun selectAudioQuality(quality: OnlineAudioQuality) {
         ensureServiceConnected()
-        playerSettingsManager.setAudioQuality(quality)
+        playerSettingsManager.setPlaybackAudioQualityForNetwork(
+            isCellular = networkMonitor.checkIsCellularNetwork(),
+            quality = quality
+        )
         controller.reloadCurrentTrackWithQuality()
     }
 

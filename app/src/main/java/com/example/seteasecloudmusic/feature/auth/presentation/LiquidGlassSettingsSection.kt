@@ -170,7 +170,7 @@ internal fun LiquidGlassSettingsCard(
                 latestLevel = level
                 onOpacityChange(level)
             },
-            title = "外观通透度",
+            title = "液态玻璃通透度",
             summary = "调节玻璃雾度与通透感",
             valueText = null,
             endActions = {

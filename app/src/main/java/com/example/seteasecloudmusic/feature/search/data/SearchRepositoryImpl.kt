@@ -6,6 +6,7 @@ import com.example.seteasecloudmusic.core.model.AudioQuality
 import com.example.seteasecloudmusic.core.model.Track
 import com.example.seteasecloudmusic.core.local.LocalMusicRepository
 import com.example.seteasecloudmusic.core.network.ApiHttpException
+import com.example.seteasecloudmusic.core.network.NetworkMonitor
 import com.example.seteasecloudmusic.core.player.TrackPlaybackPreparer
 import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
 import com.example.seteasecloudmusic.core.download.ResolvedDownloadTrackUrl
@@ -36,6 +37,7 @@ class SearchRepositoryImpl @Inject constructor(
     private val musicService: NeteaseMusicService,
     private val localMusicRepository: LocalMusicRepository,
     private val playerSettingsManager: PlayerSettingsManager,
+    private val networkMonitor: NetworkMonitor,
     private val ncblReporter: com.example.seteasecloudmusic.core.network.ncbl.NcblReporter
 ) : SearchRepository, TrackPlaybackPreparer {
 
@@ -344,7 +346,9 @@ class SearchRepositoryImpl @Inject constructor(
     }
 
     override suspend fun invoke(track: Track): Result<Track> {
-        val currentQualityLevel = playerSettingsManager.audioQuality.value.levelKey
+        val currentQualityLevel = playerSettingsManager
+            .resolvePlaybackAudioQuality(networkMonitor.checkIsCellularNetwork())
+            .levelKey
 
         // 1. 若当前曲目已带有可用播放直链（本地扫描或预先准备），先校验在线直链是否未过期
         val existingUrl = track.playableUrl
