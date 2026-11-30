@@ -1,26 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M40,70.5C40,66 44,62 49,62C54,62 58,66 58,70.5C58,75 54,79 49,79C44,79 40,75 40,70.5Z" />
+    <!-- Fit the 1024-unit SVG to 48dp without altering its paths. -->
+    <group
+        android:scaleX="0.046875"
+        android:scaleY="0.046875"
+        android:translateX="30"
+        android:translateY="30">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillAlpha="0.9"
+            android:pathData="M488.530677 435.960613a46.476627 46.476627 0 0 1-9.109419-92.953254l208.587102-41.643057a46.476627 46.476627 0 0 1 18.590651 91.094188L497.640096 435.031081a50.56657 50.56657 0 0 1-9.109419 0.929532z" />
 
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,68L54,38L58,38L58,68Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M170.07283 782.304437a74.362603 74.362603 0 1 1-52.611542 21.751061A74.362603 74.362603 0 0 1 170.07283 782.304437m0-92.953254a167.315857 167.315857 0 1 0 118.236539 49.079318A166.386324 166.386324 0 0 0 170.07283 689.351183zM853.836965 642.874556a74.362603 74.362603 0 0 1 52.611541 21.751062 74.362603 74.362603 0 0 1 0 105.037176 74.362603 74.362603 0 1 1-52.611541-126.788238m0-92.953254a167.315857 167.315857 0 1 0 118.422445 48.893412 167.315857 167.315857 0 0 0-118.422445-48.893412z" />
 
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,32L54,44L66,38Z" />
-
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M58,40Q70,40 70,48Q70,53 64,53"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="3"
-        android:strokeLineCap="round" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M291.097966 906.489984a46.476627 46.476627 0 0 1-46.476627-46.476627V183.127763A46.476627 46.476627 0 0 1 281.616734 137.580669L965.380869 0.939386a46.476627 46.476627 0 0 1 55.771952 45.547094v676.699687a46.476627 46.476627 0 0 1-92.953253 0V103.187965L337.388687 221.238597v638.77476a46.476627 46.476627 0 0 1-46.290721 46.476627z" />
+    </group>
 
 </vector>
