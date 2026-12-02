@@ -15,16 +15,35 @@
 
 ---
 
+## 界面预览
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/home-ambient-top.jpg" width="200" alt="首页可调色氛围顶部" /><br /><sub>首页 · 可调色氛围顶部</sub></td>
+    <td align="center"><img src="docs/screenshots/home-scroll-collapse.jpg" width="200" alt="首页滚动溶解与底栏收起" /><br /><sub>首页 · 滚动溶解与底栏收起</sub></td>
+    <td align="center"><img src="docs/screenshots/radio-charts-glass.jpg" width="200" alt="电台排行榜与液态玻璃" /><br /><sub>电台 · 液态玻璃与雷达</sub></td>
+    <td align="center"><img src="docs/screenshots/mine-profile.jpg" width="200" alt="我的与歌单管理" /><br /><sub>我的 · 曲库与歌单管理</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/playlist-daily-slanted.jpg" width="200" alt="每日推荐倾斜海报墙" /><br /><sub>每日推荐 · 倾斜海报墙</sub></td>
+    <td align="center"><img src="docs/screenshots/playlist-grid-wallpaper.jpg" width="200" alt="歌单拼图封面墙与取色" /><br /><sub>歌单 · 拼图封面墙与取色</sub></td>
+    <td align="center"><img src="docs/screenshots/album-detail-color.jpg" width="200" alt="专辑经典封面与取色" /><br /><sub>专辑 · 经典封面与取色</sub></td>
+    <td align="center"><img src="docs/screenshots/artist-detail-color.jpg" width="200" alt="歌手全幅头图与取色" /><br /><sub>歌手 · 全幅头图与取色</sub></td>
+  </tr>
+</table>
+
 ## 它有什么不一样
 
 - **零配置开箱即听**：内置本地网易云协议加解密与 43 路接口适配，连扫码登录的二维码也是本地离线生成的，不需要先折腾自建后端；如果你有自己的 API 服务，也可以在设置里一键切回外部代理（支持主备节点自动故障切换）。
-- **真正可调的 Liquid Glass 质感**：底栏滑块带 3D 水滴着色器与重力 3D 棱边高光，顶部大标题随滚动无硬边溶解，全屏播放页跑着封面取色的流体网格背景；觉得玻璃太透或太磨砂，设置里拉一下滑块就能实时改。支持浅色、OLED 纯黑深色与自定义顶部氛围色盘。
+- **可调色氛围顶部 & Liquid Glass 质感**：支持自定义顶部氛围色盘与柔和渐变光晕，随页面滚动无硬边溶解；底栏滑块带 3D 水滴着色器与重力 3D 棱边高光，向下滚动时自动收起为紧凑液态玻璃胶囊，玻璃通透度与磨砂强度均可在设置里实时调节。支持浅色、OLED 纯黑深色外观。
+- **动态取色背景 & 多种歌单壁纸**：歌单、专辑与歌手详情页会自动提取封面主色调渲染沉浸式取色背景，并按歌单独立记忆风格偏好；内置倾斜海报墙、封面拼图墙、经典居中专辑封面与全幅渐变歌手头图等多种壁纸视觉样式。
+- **仿 Apple Music 播放器 & 丝滑切换动效**：复刻 Apple Music 全屏播放器的视觉排布与交互手感，配合封面取色流体网格背景；全屏播放器与悬浮迷你播放器之间拥有衔接丝滑的展开/收起过渡动效。
 - **纯原生 Compose 逐字歌词**：去掉了沉重的 WebView，优先并发竞速拉取 AMLL TTML 逐字词库，没命中自动回退网易云 YRC / LRC 与翻译；同时也支持 SuperLyric 状态栏歌词和车载/耳机蓝牙歌词。
 - **按主力播放器标准打磨的细节**：
   - 标准 / 极高 / 无损 / Hi-Res 四档在线音质热切换不断进度，按真实容器与 ExoPlayer 轨道识别格式；
   - 后台静默预加载上下曲，命中缓存直接开播，CDN 403 链接过期自动重新解析续播；
   - 支持后台歌曲下载（WorkManager）并用 `jaudiotagger` 自动把标签和封面写进音频文件；支持多自定义本地目录扫描，并自动匹配在线歌曲优先播本地省流量。
-- **手机、平板与折叠屏一套到位**：外屏侧边玻璃操作栏、展开双栏与歌单无缝取色底座、书本/桌面半折叠避让铰链，外加 Baseline Profile 和分阶段冷启动预热。全站 UI 已从 Material3 全面迁移到更轻快的 **Miuix** 组件体系。
+- **性能与多形态适配**：全站 UI 基于轻快的 **Miuix** 组件体系构建，配备 Baseline Profile 与分阶段冷启动预热；当前优先打磨手机竖屏主力体验，横屏与平板/折叠屏已具备初期框架布局并正在持续重构优化中。
 
 ## 功能速览
 
@@ -94,7 +113,6 @@ app/src/main/java/com/example/seteasecloudmusic/
 项目还在持续迭代，当前已知限制：
 
 - 邮箱登录尚未实现（`AuthRepositoryImpl.loginByEmail` 会返回未实现），目前可用手机验证码、二维码或游客登录；
-- 播放模式暂时只有「顺序 / 随机」两档，还没加单曲循环；
 - 歌单缓存与下载记录目前用本地文件和 SharedPreferences 存储，暂未迁到 Room；
 - Cookie 过期（401）后的自动续期流程还可以再打磨。
 

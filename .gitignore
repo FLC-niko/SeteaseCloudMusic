@@ -27,3 +27,9 @@ applemusic-like-lyrics-main/
 /fold-build.log
 
 **/__pycache__/
+
+# Release signing & staged release artifacts (never commit)
+keystore.properties
+*.jks
+*.keystore
+/release-artifacts/

@@ -59,6 +59,11 @@
 -keep,allowshrinking class * extends androidx.work.ListenableWorker { <init>(...); }
 -keep class androidx.work.WorkerParameters { <init>(...); }
 -keep,allowshrinking class * extends androidx.work.InputMerger { <init>(...); }
+# WorkManager 内部依赖 Room（WorkDatabase_Impl 通过反射无参构造实例化）；
+# AGP 9 / R8 Full Mode 下旧版 room-runtime 仅保留类名会裁掉 <init>()，需显式保留无参构造
+-keep class * extends androidx.room.RoomDatabase {
+    <init>();
+}
 
 # jaudiotagger 桌面端 AWT/ImageIO 引用（Android 运行时不触发）
 -dontwarn java.awt.**

@@ -1,3 +1,7 @@
+import java.io.File
+import java.io.StringReader
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -19,11 +23,51 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0"
+        versionName = "0.1.0-beta.1"
         buildConfigField("String", "BASE_URL", "\"http://57.158.26.135:3000/\"")
         buildConfigField("String", "BACKUP_BASE_URL", "\"http://104.214.177.182:3000/\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    val keystoreProps = Properties().apply {
+        providers.fileContents(rootProject.layout.projectDirectory.file("keystore.properties"))
+            .asText
+            .orNull
+            ?.let { load(StringReader(it)) }
+    }
+
+    fun signingValue(propKey: String, envKey: String): String? =
+        providers.environmentVariable(envKey).orNull?.takeIf { it.isNotBlank() }
+            ?: keystoreProps.getProperty(propKey)?.trim()?.takeIf { it.isNotEmpty() }
+
+    val releaseStorePath = signingValue("storeFile", "RELEASE_STORE_FILE")
+    val releaseStorePassword = signingValue("storePassword", "RELEASE_STORE_PASSWORD")
+    val releaseKeyAlias = signingValue("keyAlias", "RELEASE_KEY_ALIAS")
+    val releaseKeyPassword = signingValue("keyPassword", "RELEASE_KEY_PASSWORD")
+    val releaseStoreFile = releaseStorePath?.let { path ->
+        if (path.startsWith("~/")) {
+            File(System.getProperty("user.home"), path.removePrefix("~/"))
+        } else {
+            rootProject.file(path)
+        }
+    }
+
+    signingConfigs {
+        if (
+            releaseStoreFile != null &&
+            releaseStoreFile.isFile &&
+            releaseStorePassword != null &&
+            releaseKeyAlias != null &&
+            releaseKeyPassword != null
+        ) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -37,9 +81,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // 本地真机验证用 debug 签名（与 debug 版同签，可覆盖安装对比）。
-            // 注意：正式发版前必须换成正式签名！
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
         // Baseline Profile 生成目标：与 release 同构（R8 后代码），仅换 debug 签名以便装到设备上跑
         create("benchmark") {
