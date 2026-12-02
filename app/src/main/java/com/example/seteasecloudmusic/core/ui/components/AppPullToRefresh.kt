@@ -1,21 +1,29 @@
 package com.example.seteasecloudmusic.core.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,11 +33,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -41,32 +49,62 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.PullToRefreshDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
-/**
- * 将原始手指下拉距离通过渐近阻尼映射为平滑有界的视觉位移：
- * 连续下拉时增幅自然收敛至 [maxPullPx]，避免指示器过度位移或形变。
- */
-internal fun calculateDampedPullOffset(rawPullPx: Float, maxPullPx: Float): Float {
-    if (rawPullPx <= 0f || maxPullPx <= 0f) return 0f
-    // 初始阻尼系数 0.48，随后按双曲线渐近收敛至 maxPullPx
-    val k = 0.48f
-    return maxPullPx * (1f - 1f / (1f + (rawPullPx * k) / maxPullPx))
+private val AppPullToRefreshTexts = listOf(
+    "下拉刷新",
+    "释放立即刷新",
+    "正在刷新...",
+    "刷新成功"
+)
+
+private enum class PullRefreshPhase {
+    Idle,
+    Pulling,
+    ThresholdReached,
+    Refreshing,
+    RefreshComplete
 }
 
 /**
- * 统一的下拉刷新容器封装，内置中文提示与主题配色。
+ * 将原始手指下拉距离映射为有上界的阻尼视觉位移：
+ * 初段平稳跟手，接近 [maxRawPullPx] 时阻尼增强并在圆圈完全显现处（[maxPullPx]）封顶，
+ * 避免无限下拉与圆形拉伸变成长胶囊。
+ */
+internal fun calculateDampedPullOffset(
+    rawPullPx: Float,
+    maxPullPx: Float,
+    maxRawPullPx: Float = maxPullPx * 2.15f
+): Float {
+    if (rawPullPx <= 0f || maxPullPx <= 0f || maxRawPullPx <= 0f) return 0f
+    val t = (rawPullPx / maxRawPullPx).coerceIn(0f, 1f)
+    // 二次阻尼曲线：斜率从 1.45 平滑降至 0.55，在 t=1 时准确封顶于 maxPullPx，且回推即刻响应无死区
+    val dampingFactor = 0.45f
+    val eased = (1f + dampingFactor) * t - dampingFactor * t * t
+    return (maxPullPx * eased).coerceIn(0f, maxPullPx)
+}
+
+/**
+ * 统一的 Miuix 风格下拉刷新容器封装，内置中文提示与主题配色。
  *
- * 采用 Box 悬浮叠层而非 Column 推移子列表布局，避免列表局部坐标系随下拉高度变化
- * 产生正反馈抖动（抽搐）；指示器全程保持 1:1 正圆形，过度下拉时仅做阻尼微移而不拉伸变形。
+ * 视觉上保留 Miuix 原生圆环、轨道圆点旋转、刷新完成缩放消隐及底部状态文案，
+ * 同时将最大下拉距离封顶在圆环完全显现位置（[PullToRefreshDefaults.circleSize] + 36.dp），
+ * 取消过拉长胶囊形变；内容区采用平移而非局部重测布局，避免连续下拉抽搐。
  */
 @Composable
 fun AppPullToRefresh(
@@ -84,16 +122,25 @@ fun AppPullToRefresh(
     val currentOnRefresh by rememberUpdatedState(onRefresh)
     val currentIsRefreshing by rememberUpdatedState(isRefreshing)
 
-    val triggerThresholdPx = remember(density) { with(density) { 64.dp.toPx() } }
-    val refreshingHoldPx = remember(density) { with(density) { 52.dp.toPx() } }
-    val maxPullPx = remember(density) { with(density) { 104.dp.toPx() } }
+    val circleSize = PullToRefreshDefaults.circleSize
+    val headerHeightDp = circleSize + 36.dp
+    val maxVisualPullPx = remember(density, headerHeightDp) {
+        with(density) { headerHeightDp.toPx() }
+    }
+    val maxRawPullPx = remember(density) {
+        with(density) { 120.dp.toPx() }
+    }
+    val triggerThresholdPx = maxVisualPullPx * 0.985f
     val topInsetPx = with(density) { contentPadding.calculateTopPadding().toPx() }
 
     var rawPullPx by remember { mutableFloatStateOf(0f) }
-    var visualPullPx by remember { mutableFloatStateOf(if (isRefreshing) refreshingHoldPx else 0f) }
+    var visualPullPx by remember { mutableFloatStateOf(if (isRefreshing) maxVisualPullPx else 0f) }
     var hasReachedThreshold by remember { mutableStateOf(false) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
     var isAwaitingRefreshStart by remember { mutableStateOf(false) }
+    var isCompleting by remember { mutableStateOf(false) }
+    var completeAnimProgress by remember { mutableFloatStateOf(1f) }
+    var wasRefreshing by remember { mutableStateOf(isRefreshing) }
 
     fun animateVisualTo(target: Float, resetRawOnFinish: Boolean = false) {
         settleJob?.cancel()
@@ -117,18 +164,18 @@ fun AppPullToRefresh(
     }
 
     fun settleAfterRelease() {
-        if (currentIsRefreshing || rawPullPx <= 0f) return
-        val reached = visualPullPx >= triggerThresholdPx
+        if (currentIsRefreshing || isAwaitingRefreshStart || isCompleting || rawPullPx <= 0f) return
+        val reached = hasReachedThreshold || visualPullPx >= triggerThresholdPx
         rawPullPx = 0f
         hasReachedThreshold = false
         if (reached) {
             isAwaitingRefreshStart = true
-            animateVisualTo(refreshingHoldPx)
+            animateVisualTo(maxVisualPullPx)
             currentOnRefresh()
             // 兜底：若回调未在短时间内把 isRefreshing 置为 true，则平滑收回指示器避免悬空
             scope.launch {
                 delay(350L)
-                if (isAwaitingRefreshStart && !currentIsRefreshing && rawPullPx == 0f) {
+                if (isAwaitingRefreshStart && !currentIsRefreshing && !isCompleting && rawPullPx == 0f) {
                     isAwaitingRefreshStart = false
                     animateVisualTo(0f, resetRawOnFinish = true)
                 }
@@ -140,23 +187,56 @@ fun AppPullToRefresh(
 
     LaunchedEffect(isRefreshing) {
         if (isRefreshing) {
+            wasRefreshing = true
+            isCompleting = false
             isAwaitingRefreshStart = false
             rawPullPx = 0f
             hasReachedThreshold = false
-            animateVisualTo(refreshingHoldPx)
-        } else if (rawPullPx == 0f) {
+            animateVisualTo(maxVisualPullPx)
+        } else if (wasRefreshing) {
+            wasRefreshing = false
             isAwaitingRefreshStart = false
-            animateVisualTo(0f, resetRawOnFinish = true)
+            rawPullPx = 0f
+            hasReachedThreshold = false
+            settleJob?.cancel()
+            isCompleting = true
+            completeAnimProgress = 0f
+            val startVisual = visualPullPx.coerceAtLeast(0f)
+            settleJob = scope.launch {
+                try {
+                    Animatable(0f).animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = 200,
+                            easing = CubicBezierEasing(0f, 0f, 0f, 0.37f)
+                        )
+                    ) {
+                        completeAnimProgress = value
+                        visualPullPx = startVisual * (1f - value)
+                    }
+                } finally {
+                    completeAnimProgress = 1f
+                    visualPullPx = 0f
+                    isCompleting = false
+                }
+            }
+        } else if (rawPullPx == 0f && !isCompleting) {
+            isAwaitingRefreshStart = false
+            if (visualPullPx > 0.5f) {
+                animateVisualTo(0f, resetRawOnFinish = true)
+            } else {
+                visualPullPx = 0f
+            }
         }
     }
 
-    val nestedScrollConnection = remember(triggerThresholdPx, maxPullPx, refreshingHoldPx) {
+    val nestedScrollConnection = remember(maxVisualPullPx, maxRawPullPx, triggerThresholdPx) {
         object : NestedScrollConnection {
             private fun applyPullDelta(deltaY: Float) {
                 settleJob?.cancel()
-                val nextRaw = (rawPullPx + deltaY).coerceAtLeast(0f)
+                val nextRaw = (rawPullPx + deltaY).coerceIn(0f, maxRawPullPx)
                 rawPullPx = nextRaw
-                val nextVisual = calculateDampedPullOffset(nextRaw, maxPullPx)
+                val nextVisual = calculateDampedPullOffset(nextRaw, maxVisualPullPx, maxRawPullPx)
                 visualPullPx = nextVisual
                 val reached = nextVisual >= triggerThresholdPx
                 if (reached && !hasReachedThreshold) {
@@ -167,16 +247,17 @@ fun AppPullToRefresh(
 
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (isCompleting) return available
                 if (currentIsRefreshing || isAwaitingRefreshStart) return Offset.Zero
                 if (rawPullPx <= 0f) return Offset.Zero
 
                 return if (available.y < 0f) {
-                    // 手指回推时先收回已拉出的距离，不让列表误滚动
+                    // 手指回推时优先收回已拉出的距离，不让列表误滚动
                     val consumedY = available.y.coerceAtLeast(-rawPullPx)
                     applyPullDelta(consumedY)
                     Offset(0f, consumedY)
                 } else if (available.y > 0f) {
-                    // 已进入下拉态后直接接管后续下拉，阻止系统 Stretch 边缘拉伸与下拉刷新争抢事件
+                    // 已进入下拉态后接管后续下拉，阻止系统边缘拉伸与指示器争抢事件，并在圆环出现后封顶
                     applyPullDelta(available.y)
                     Offset(0f, available.y)
                 } else {
@@ -190,6 +271,7 @@ fun AppPullToRefresh(
                 source: NestedScrollSource
             ): Offset {
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (isCompleting) return available
                 if (currentIsRefreshing || isAwaitingRefreshStart) return Offset.Zero
                 if (available.y <= 0f) return Offset.Zero
 
@@ -198,7 +280,7 @@ fun AppPullToRefresh(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (!currentIsRefreshing && !isAwaitingRefreshStart && rawPullPx > 0f) {
+                if (!currentIsRefreshing && !isAwaitingRefreshStart && !isCompleting && rawPullPx > 0f) {
                     settleAfterRelease()
                     return available
                 }
@@ -207,8 +289,7 @@ fun AppPullToRefresh(
         }
     }
 
-    // 兜底监听手指真正抬起（仅 Release 事件）：防止极慢松手未触发 onPreFling 时指示器悬空，
-    // 同时避免手指拖出边界触发 Exit 事件而误判为提前松手
+    // 兜底监听手指真正抬起（仅 Release 事件）：防止极慢松手未触发 onPreFling 时指示器悬空
     val releaseGuardModifier = Modifier.pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
@@ -218,7 +299,8 @@ fun AppPullToRefresh(
                     event.changes.none { it.pressed } &&
                     rawPullPx > 0f &&
                     !currentIsRefreshing &&
-                    !isAwaitingRefreshStart
+                    !isAwaitingRefreshStart &&
+                    !isCompleting
                 ) {
                     settleAfterRelease()
                 }
@@ -226,126 +308,239 @@ fun AppPullToRefresh(
         }
     }
 
+    val phase = when {
+        isCompleting -> PullRefreshPhase.RefreshComplete
+        isRefreshing || isAwaitingRefreshStart -> PullRefreshPhase.Refreshing
+        rawPullPx > 0f && (hasReachedThreshold || visualPullPx >= triggerThresholdPx) -> PullRefreshPhase.ThresholdReached
+        rawPullPx > 0f || visualPullPx > 0.5f -> PullRefreshPhase.Pulling
+        else -> PullRefreshPhase.Idle
+    }
+    val progress = (visualPullPx / maxVisualPullPx).coerceIn(0f, 1f)
+
     Box(
         modifier = modifier
+            .clipToBounds()
             .nestedScroll(nestedScrollConnection)
             .then(releaseGuardModifier)
     ) {
-        // 内容区保持固定布局位置，避免随指示器高度变化引发子滚动容器局部坐标震荡
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { translationY = visualPullPx }
+        ) {
             content()
         }
 
-        val showIndicator = visualPullPx > 0.5f || isRefreshing || isAwaitingRefreshStart
-        if (showIndicator) {
-            val progress = (visualPullPx / triggerThresholdPx).coerceIn(0f, 1f)
-            val indicatorAlpha = if (isRefreshing || isAwaitingRefreshStart) {
-                1f
-            } else {
-                ((progress - 0.12f) / 0.65f).coerceIn(0f, 1f)
-            }
-            val indicatorScale = if (isRefreshing || isAwaitingRefreshStart) {
-                1f
-            } else {
-                0.76f + 0.24f * progress
-            }
-            val statusText = when {
-                isRefreshing || isAwaitingRefreshStart -> "正在刷新..."
-                progress >= 1f -> "释放立即刷新"
-                else -> "下拉刷新"
-            }
-
-            Row(
+        if (phase != PullRefreshPhase.Idle) {
+            MiuixRefreshHeader(
+                phase = phase,
+                visualProgress = progress,
+                completeAnimProgress = completeAnimProgress,
+                circleSize = circleSize,
+                color = colors.textSecondary,
+                refreshTexts = AppPullToRefreshTexts,
+                refreshTextStyle = PullToRefreshDefaults.refreshTextStyle.copy(color = colors.textSecondary),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .graphicsLayer {
-                        // 在 contentPadding 顶部下方随 visualPullPx 平滑下落
-                        translationY = topInsetPx + (visualPullPx - refreshingHoldPx).coerceAtLeast(-16f)
-                        alpha = indicatorAlpha
-                        scaleX = indicatorScale
-                        scaleY = indicatorScale
-                    }
-                    .shadow(
-                        elevation = 6.dp,
-                        shape = CircleShape,
-                        ambientColor = Color.Black.copy(alpha = 0.12f),
-                        spotColor = Color.Black.copy(alpha = 0.12f)
-                    )
-                    .background(
-                        color = colors.surface.copy(alpha = 0.94f),
-                        shape = CircleShape
-                    )
-                    .border(
-                        width = 0.5.dp,
-                        color = colors.divider.copy(alpha = 0.7f),
-                        shape = CircleShape
-                    )
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (isRefreshing || isAwaitingRefreshStart) {
-                    AppLoadingIndicator(
-                        color = colors.accent,
-                        strokeWidth = 2.dp,
-                        size = 18.dp
-                    )
-                } else {
-                    PullProgressRing(
-                        progress = progress,
-                        color = colors.accent,
-                        modifier = Modifier.size(18.dp)
+                    .fillMaxWidth()
+                    .offset { IntOffset(0, topInsetPx.roundToInt()) }
+                    .height(with(density) { visualPullPx.toDp() })
+                    .clipToBounds()
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiuixRefreshHeader(
+    phase: PullRefreshPhase,
+    visualProgress: Float,
+    completeAnimProgress: Float,
+    circleSize: Dp,
+    color: Color,
+    refreshTexts: List<String>,
+    refreshTextStyle: TextStyle,
+    modifier: Modifier = Modifier
+) {
+    val refreshText = when (phase) {
+        PullRefreshPhase.Idle -> ""
+        PullRefreshPhase.Pulling -> if (visualProgress > 0.5f) refreshTexts.getOrElse(0) { "" } else ""
+        PullRefreshPhase.ThresholdReached -> refreshTexts.getOrElse(1) { "" }
+        PullRefreshPhase.Refreshing -> refreshTexts.getOrElse(2) { "" }
+        PullRefreshPhase.RefreshComplete -> refreshTexts.getOrElse(3) { "" }
+    }
+    val refreshTextAlpha = when (phase) {
+        PullRefreshPhase.Idle -> 0f
+        PullRefreshPhase.Pulling -> ((visualProgress - 0.5f) * 2f).coerceIn(0f, 1f)
+        PullRefreshPhase.ThresholdReached -> 1f
+        PullRefreshPhase.Refreshing -> ((visualProgress - 0.5f) * 2f).coerceIn(0f, 1f)
+        PullRefreshPhase.RefreshComplete -> (1f - completeAnimProgress).coerceIn(0f, 1f)
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Top
+    ) {
+        MiuixRefreshIndicator(
+            phase = phase,
+            visualProgress = visualProgress,
+            completeAnimProgress = completeAnimProgress,
+            circleSize = circleSize,
+            color = color,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(circleSize * visualProgress)
+        )
+        Text(
+            text = refreshText,
+            style = refreshTextStyle,
+            color = color,
+            modifier = Modifier
+                .padding(top = 6.dp)
+                .graphicsLayer { alpha = refreshTextAlpha }
+        )
+    }
+}
+
+@Composable
+private fun MiuixRefreshIndicator(
+    phase: PullRefreshPhase,
+    visualProgress: Float,
+    completeAnimProgress: Float,
+    circleSize: Dp,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val rotationState = if (phase == PullRefreshPhase.Refreshing) {
+            animateMiuixRotation()
+        } else {
+            null
+        }
+        Canvas(modifier = Modifier.size(circleSize)) {
+            val ringStrokeWidthPx = circleSize.toPx() / 11f
+            val indicatorRadiusPx = max(size.minDimension / 2f, circleSize.toPx() / 3.5f)
+            val center = Offset(circleSize.toPx() / 2f, circleSize.toPx() / 1.8f)
+
+            when (phase) {
+                PullRefreshPhase.Idle -> return@Canvas
+
+                PullRefreshPhase.Pulling -> {
+                    val alpha = ((visualProgress - 0.2f) / 0.8f).coerceIn(0f, 1f)
+                    drawMiuixCircleIndicator(
+                        center = center,
+                        radius = indicatorRadiusPx,
+                        strokeWidth = ringStrokeWidthPx,
+                        color = color,
+                        alpha = alpha
                     )
                 }
-                Text(
-                    text = statusText,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.textPrimary
-                )
+
+                PullRefreshPhase.ThresholdReached -> {
+                    // 到达阈值后保持正圆而不向纵轴拉伸为长胶囊
+                    drawMiuixCircleIndicator(
+                        center = center,
+                        radius = indicatorRadiusPx,
+                        strokeWidth = ringStrokeWidthPx,
+                        color = color,
+                        alpha = 1f
+                    )
+                }
+
+                PullRefreshPhase.Refreshing -> {
+                    val expansionAlpha = ((visualProgress - 0.2f) / 0.8f).coerceIn(0f, 1f)
+                    drawMiuixRefreshingIndicator(
+                        center = center,
+                        radius = indicatorRadiusPx,
+                        strokeWidth = ringStrokeWidthPx,
+                        color = color.copy(alpha = color.alpha * expansionAlpha),
+                        rotation = rotationState?.value ?: 0f
+                    )
+                }
+
+                PullRefreshPhase.RefreshComplete -> {
+                    drawMiuixRefreshCompleteIndicator(
+                        center = center,
+                        radius = indicatorRadiusPx,
+                        strokeWidth = ringStrokeWidthPx,
+                        color = color,
+                        progress = completeAnimProgress
+                    )
+                }
             }
         }
     }
 }
 
-/**
- * 1:1 严格正圆形下拉进度环：随 [progress] 从 0° 平滑绘制至 300° 并伴随轻度旋转，
- * 无论下拉多深均保持正圆几何比例，不拉伸变形。
- */
 @Composable
-private fun PullProgressRing(
-    progress: Float,
-    color: Color,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val strokePx = 2.2.dp.toPx()
-        val diameter = size.minDimension - strokePx
-        if (diameter <= 0f) return@Canvas
-        val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
-        val arcSize = Size(diameter, diameter)
+private fun animateMiuixRotation(): State<Float> {
+    val infiniteTransition = rememberInfiniteTransition()
+    val initialRotation = remember { (0..360).random().toFloat() }
+    return infiniteTransition.animateFloat(
+        initialValue = initialRotation,
+        targetValue = initialRotation + 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        )
+    )
+}
 
-        // 柔和底环
-        drawArc(
-            color = color.copy(alpha = 0.18f),
-            startAngle = 0f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = strokePx, cap = StrokeCap.Round)
-        )
-        // 进度弧（随下拉增长至 300° 并轻度旋转 120°）
-        val sweep = (progress * 300f).coerceIn(18f, 300f)
-        val startAngle = -90f + progress * 120f
-        drawArc(
-            color = color,
-            startAngle = startAngle,
-            sweepAngle = sweep,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = strokePx, cap = StrokeCap.Round)
-        )
-    }
+private fun DrawScope.drawMiuixCircleIndicator(
+    center: Offset,
+    radius: Float,
+    strokeWidth: Float,
+    color: Color,
+    alpha: Float
+) {
+    drawCircle(
+        color = color.copy(alpha = color.alpha * alpha),
+        radius = radius,
+        center = center,
+        style = Stroke(strokeWidth, cap = StrokeCap.Round)
+    )
+}
+
+private fun DrawScope.drawMiuixRefreshingIndicator(
+    center: Offset,
+    radius: Float,
+    strokeWidth: Float,
+    color: Color,
+    rotation: Float
+) {
+    drawCircle(
+        color = color,
+        radius = radius,
+        center = center,
+        style = Stroke(strokeWidth, cap = StrokeCap.Round)
+    )
+    val orbitRadius = radius - 2 * strokeWidth
+    val angle = rotation * PI / 180.0
+    val dotCenter = center + Offset(
+        x = (orbitRadius * cos(angle)).toFloat(),
+        y = (orbitRadius * sin(angle)).toFloat()
+    )
+    drawCircle(color = color, radius = strokeWidth, center = dotCenter)
+}
+
+private fun DrawScope.drawMiuixRefreshCompleteIndicator(
+    center: Offset,
+    radius: Float,
+    strokeWidth: Float,
+    color: Color,
+    progress: Float
+) {
+    val animatedRadius = radius * (1f - progress).coerceAtLeast(0.9f)
+    val alphaColor = color.copy(alpha = color.alpha * (1f - progress - 0.35f).coerceIn(0f, 1f))
+    val y = center.y - radius - strokeWidth + animatedRadius
+    drawCircle(
+        color = alphaColor,
+        radius = animatedRadius,
+        center = Offset(center.x, y),
+        style = Stroke(strokeWidth, cap = StrokeCap.Round)
+    )
 }
