@@ -284,4 +284,63 @@ class BackgroundPlaybackLifecycleTest {
         assertEquals("七里香", blankLyricDisplayed.title)
         assertEquals("周杰伦", blankLyricDisplayed.artist)
     }
+
+    @Test
+    fun resolveNextQueueIndex_repeatsCurrentOnAutoAdvanceAndAdvancesManuallyInRepeatOne() {
+        assertEquals(
+            2,
+            MusicPlayerController.resolveNextQueueIndex(
+                queueSize = 4,
+                currentIndex = 2,
+                playbackMode = PlaybackMode.REPEAT_ONE,
+                isAutoAdvance = true
+            )
+        )
+        assertEquals(
+            3,
+            MusicPlayerController.resolveNextQueueIndex(
+                queueSize = 4,
+                currentIndex = 2,
+                playbackMode = PlaybackMode.REPEAT_ONE,
+                isAutoAdvance = false
+            )
+        )
+        assertEquals(
+            0,
+            MusicPlayerController.resolveNextQueueIndex(
+                queueSize = 4,
+                currentIndex = 3,
+                playbackMode = PlaybackMode.REPEAT_ONE,
+                isAutoAdvance = false
+            )
+        )
+    }
+
+    @Test
+    fun resolveNextQueueIndex_handlesSequentialAndShuffleWithHistoryDedup() {
+        assertEquals(
+            0,
+            MusicPlayerController.resolveNextQueueIndex(
+                queueSize = 3,
+                currentIndex = 2,
+                playbackMode = PlaybackMode.SEQUENTIAL,
+                isAutoAdvance = true
+            )
+        )
+
+        var capturedCandidates: List<Int> = emptyList()
+        val picked = MusicPlayerController.resolveNextQueueIndex(
+            queueSize = 4,
+            currentIndex = 1,
+            playbackMode = PlaybackMode.SHUFFLE,
+            isAutoAdvance = true,
+            recentHistory = setOf(0, 2),
+            randomPicker = { candidates ->
+                capturedCandidates = candidates
+                candidates.first()
+            }
+        )
+        assertEquals(listOf(3), capturedCandidates)
+        assertEquals(3, picked)
+    }
 }

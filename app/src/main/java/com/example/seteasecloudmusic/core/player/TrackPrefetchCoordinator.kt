@@ -41,7 +41,8 @@ internal class TrackPrefetchCoordinator(
             if (queue.isEmpty()) return@launch
 
             when (state.playbackMode) {
-                PlaybackMode.SEQUENTIAL -> {
+                PlaybackMode.SEQUENTIAL,
+                PlaybackMode.REPEAT_ONE -> {
                     // 优先预加载下一首
                     val nextIndex = (currentIndex + 1) % queue.size
                     prefetchAt(queue, nextIndex, requestId)

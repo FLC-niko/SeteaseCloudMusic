@@ -220,6 +220,7 @@ fun AppleMusicStarIcon(
  * 底部播放模式切换图标：
  * - [PlaybackMode.SEQUENTIAL]: 列表循环双箭头
  * - [PlaybackMode.SHUFFLE]: 随机播放交叉双箭头
+ * - [PlaybackMode.REPEAT_ONE]: 单曲循环双箭头（中间带 1）
  */
 @Composable
 fun AppleMusicPlaybackModeIcon(
@@ -257,10 +258,13 @@ fun AppleMusicPlaybackModeIcon(
             },
         contentAlignment = Alignment.Center
     ) {
+        val iconResId = when (mode) {
+            PlaybackMode.SEQUENTIAL -> R.drawable.ic_repeat
+            PlaybackMode.SHUFFLE -> R.drawable.ic_shuffle
+            PlaybackMode.REPEAT_ONE -> R.drawable.ic_repeat_one
+        }
         Icon(
-            painter = painterResource(
-                id = if (mode == PlaybackMode.SHUFFLE) R.drawable.ic_shuffle else R.drawable.ic_repeat
-            ),
+            painter = painterResource(id = iconResId),
             contentDescription = null,
             tint = solidColor,
             modifier = Modifier.size(size)

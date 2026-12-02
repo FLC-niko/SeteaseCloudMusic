@@ -295,15 +295,19 @@ class PlayerMotionAndLyricsTest {
     }
 
     @Test
-    fun playbackMode_togglesBetweenSequentialAndShuffle() {
-        fun nextMode(mode: com.example.seteasecloudmusic.core.player.PlaybackMode): com.example.seteasecloudmusic.core.player.PlaybackMode {
-            return when (mode) {
-                com.example.seteasecloudmusic.core.player.PlaybackMode.SEQUENTIAL -> com.example.seteasecloudmusic.core.player.PlaybackMode.SHUFFLE
-                com.example.seteasecloudmusic.core.player.PlaybackMode.SHUFFLE -> com.example.seteasecloudmusic.core.player.PlaybackMode.SEQUENTIAL
-            }
-        }
-        assertEquals(com.example.seteasecloudmusic.core.player.PlaybackMode.SHUFFLE, nextMode(com.example.seteasecloudmusic.core.player.PlaybackMode.SEQUENTIAL))
-        assertEquals(com.example.seteasecloudmusic.core.player.PlaybackMode.SEQUENTIAL, nextMode(com.example.seteasecloudmusic.core.player.PlaybackMode.SHUFFLE))
+    fun playbackMode_cyclesSequentialShuffleAndRepeatOne() {
+        assertEquals(
+            com.example.seteasecloudmusic.core.player.PlaybackMode.SHUFFLE,
+            com.example.seteasecloudmusic.core.player.PlaybackMode.SEQUENTIAL.next()
+        )
+        assertEquals(
+            com.example.seteasecloudmusic.core.player.PlaybackMode.REPEAT_ONE,
+            com.example.seteasecloudmusic.core.player.PlaybackMode.SHUFFLE.next()
+        )
+        assertEquals(
+            com.example.seteasecloudmusic.core.player.PlaybackMode.SEQUENTIAL,
+            com.example.seteasecloudmusic.core.player.PlaybackMode.REPEAT_ONE.next()
+        )
     }
 
     @Test

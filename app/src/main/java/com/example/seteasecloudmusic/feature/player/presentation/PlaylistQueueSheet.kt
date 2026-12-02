@@ -108,19 +108,23 @@ fun PlaylistQueueSheet(
                             .clickable(onClick = onTogglePlaybackMode)
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        val isShuffle = playbackState.playbackMode == PlaybackMode.SHUFFLE
+                        val (modeIconRes, modeLabel) = when (playbackState.playbackMode) {
+                            PlaybackMode.SEQUENTIAL -> R.drawable.ic_repeat to "顺序播放"
+                            PlaybackMode.SHUFFLE -> R.drawable.ic_shuffle to "随机播放"
+                            PlaybackMode.REPEAT_ONE -> R.drawable.ic_repeat_one to "单曲循环"
+                        }
                         Icon(
-                            painter = painterResource(id = if (isShuffle) R.drawable.ic_shuffle else R.drawable.ic_repeat),
+                            painter = painterResource(id = modeIconRes),
                             contentDescription = null,
-                            tint = if (isShuffle) colors.accent else colors.iconPrimary,
+                            tint = colors.iconPrimary,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = if (isShuffle) "随机播放" else "顺序播放",
+                            text = modeLabel,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (isShuffle) colors.accent else colors.iconPrimary
+                            color = colors.iconPrimary
                         )
                     }
 

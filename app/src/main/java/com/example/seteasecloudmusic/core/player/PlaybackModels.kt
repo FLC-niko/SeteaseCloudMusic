@@ -6,7 +6,14 @@ enum class PlayerStatus { IDLE, BUFFERING, PLAYING, PAUSED, ENDED, ERROR }
 
 enum class PlaybackMode {
     SEQUENTIAL,  // 顺序播放 / 列表循环
-    SHUFFLE      // 随机播放
+    SHUFFLE,     // 随机播放
+    REPEAT_ONE;  // 单曲循环
+
+    fun next(): PlaybackMode = when (this) {
+        SEQUENTIAL -> SHUFFLE
+        SHUFFLE -> REPEAT_ONE
+        REPEAT_ONE -> SEQUENTIAL
+    }
 }
 
 data class PlaybackState(

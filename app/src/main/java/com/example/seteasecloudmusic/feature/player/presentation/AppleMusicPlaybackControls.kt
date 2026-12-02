@@ -989,7 +989,7 @@ fun AppleMusicBottomToolbar(
             )
         }
 
-        // 2. 播放模式切换按钮（循环 <-> 随机）
+        // 2. 播放模式切换按钮（顺序 -> 随机 -> 单曲循环）
         Box(
             modifier = Modifier
                 .size(42.dp)

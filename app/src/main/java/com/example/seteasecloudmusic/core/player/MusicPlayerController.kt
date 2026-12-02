@@ -343,7 +343,7 @@ class MusicPlayerController @Inject constructor(
 
         val dur = state.durationMs
         scrobbleTracker.flushAndCheckScrobble(current, dur)
-        playNextInternal()
+        playNextInternal(isAutoAdvance = true)
     }
 
     /**
@@ -615,7 +615,7 @@ class MusicPlayerController @Inject constructor(
     }
 
     fun playNext() {
-        playNextInternal()
+        playNextInternal(isAutoAdvance = false)
     }
 
     fun playPrevious(forcePreviousSong: Boolean = false) {
@@ -638,13 +638,14 @@ class MusicPlayerController @Inject constructor(
             }
         }
 
-        // 无历史记录时，顺序模式取前一首，随机模式回到当前曲目开头
+        // 无历史记录时，顺序与单曲循环模式取前一首，随机模式回到当前曲目开头
         val prevIndex = when (state.playbackMode) {
             PlaybackMode.SHUFFLE -> {
                 seekTo(0)
                 return
             }
-            PlaybackMode.SEQUENTIAL -> {
+            PlaybackMode.SEQUENTIAL,
+            PlaybackMode.REPEAT_ONE -> {
                 val idx = state.currentQueueIndex - 1
                 if (idx < 0) queue.size - 1 else idx
             }
@@ -736,10 +737,7 @@ class MusicPlayerController @Inject constructor(
     }
 
     fun togglePlaybackMode() {
-        val nextMode = when (_playbackState.value.playbackMode) {
-            PlaybackMode.SEQUENTIAL -> PlaybackMode.SHUFFLE
-            PlaybackMode.SHUFFLE -> PlaybackMode.SEQUENTIAL
-        }
+        val nextMode = _playbackState.value.playbackMode.next()
         _playbackState.update { it.copy(playbackMode = nextMode) }
         prefetchNeighbors(_playbackState.value.currentQueueIndex)
         persistCurrentState()
@@ -1108,7 +1106,7 @@ class MusicPlayerController @Inject constructor(
         }
     }
 
-    private fun playNextInternal(): Boolean {
+    private fun playNextInternal(isAutoAdvance: Boolean = false): Boolean {
         val state = _playbackState.value
         val queue = state.queueTracks
         if (queue.isEmpty()) {
@@ -1118,8 +1116,9 @@ class MusicPlayerController @Inject constructor(
             return false
         }
 
-        // 记录当前曲目到历史足迹栈，供上一首逐一回溯
-        if (state.currentQueueIndex in queue.indices) {
+        // 记录当前曲目到历史足迹栈，供上一首逐一回溯（单曲循环自动重播时避免重复写入）
+        val isAutoRepeating = isAutoAdvance && state.playbackMode == PlaybackMode.REPEAT_ONE
+        if (!isAutoRepeating && state.currentQueueIndex in queue.indices) {
             playbackHistory.addLast(state.currentQueueIndex)
             // 历史播放足迹栈最大保留条数
             if (playbackHistory.size > 50) {
@@ -1127,26 +1126,15 @@ class MusicPlayerController @Inject constructor(
             }
         }
 
-        val nextIndex = when (state.playbackMode) {
-            PlaybackMode.SHUFFLE -> {
-                if (queue.size > 1) {
-                    val candidates = queue.indices.filter { it != state.currentQueueIndex }
-                    // 随机播放去重窗口：优先避开最近播放的最多 8 首曲目
-                    val recentHistory = playbackHistory.takeLast(queue.size.coerceAtMost(8)).toSet()
-                    val unplayedCandidates = candidates.filter { it !in recentHistory }
-                    if (unplayedCandidates.isNotEmpty()) {
-                        unplayedCandidates.random()
-                    } else {
-                        candidates.random()
-                    }
-                } else {
-                    0
-                }
-            }
-            PlaybackMode.SEQUENTIAL -> {
-                (state.currentQueueIndex + 1) % queue.size
-            }
-        }
+        // 随机播放去重窗口：优先避开最近播放的最多 8 首曲目
+        val recentHistory = playbackHistory.takeLast(queue.size.coerceAtMost(8)).toSet()
+        val nextIndex = resolveNextQueueIndex(
+            queueSize = queue.size,
+            currentIndex = state.currentQueueIndex,
+            playbackMode = state.playbackMode,
+            isAutoAdvance = isAutoAdvance,
+            recentHistory = recentHistory
+        ) ?: return false
 
         playQueueIndex(nextIndex, initialSeekMs = 0)
         return true
@@ -1210,6 +1198,41 @@ class MusicPlayerController @Inject constructor(
     companion object {
         const val QUEUE_SOURCE_PRIVATE_DJ = "PRIVATE_DJ"
         private const val SERVICE_RECONNECT_DELAY_MS = 500L // 服务断连后延迟重连间隔（ms，防止高频重复拉起服务）
+
+        /** 根据播放模式计算下一首队列索引；[isAutoAdvance] 为 true 时单曲循环维持当前曲目。 */
+        internal fun resolveNextQueueIndex(
+            queueSize: Int,
+            currentIndex: Int,
+            playbackMode: PlaybackMode,
+            isAutoAdvance: Boolean,
+            recentHistory: Set<Int> = emptySet(),
+            randomPicker: (List<Int>) -> Int = { candidates -> candidates.random() }
+        ): Int? {
+            if (queueSize <= 0) return null
+            return when (playbackMode) {
+                PlaybackMode.REPEAT_ONE -> {
+                    if (isAutoAdvance && currentIndex in 0 until queueSize) {
+                        currentIndex
+                    } else {
+                        (currentIndex + 1) % queueSize
+                    }
+                }
+                PlaybackMode.SHUFFLE -> {
+                    if (queueSize > 1) {
+                        val candidates = (0 until queueSize).filter { it != currentIndex }
+                        val unplayedCandidates = candidates.filter { it !in recentHistory }
+                        if (unplayedCandidates.isNotEmpty()) {
+                            randomPicker(unplayedCandidates)
+                        } else {
+                            randomPicker(candidates)
+                        }
+                    } else {
+                        0
+                    }
+                }
+                PlaybackMode.SEQUENTIAL -> (currentIndex + 1) % queueSize
+            }
+        }
 
         fun playlistQueueSource(playlistId: Long): String = "PLAYLIST:$playlistId"
 
