@@ -71,6 +71,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // 本机已配置正式签名时复用 release 签名，支持与 Release 包同包名直接覆盖安装并保留数据；
+            // 未配置时自动回退默认 debug 签名，不影响其他开发者本地运行。
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
         release {
             // P0：simpleperf 实测冷启动一半 CPU 烧在 ART 验 dex/链接/解释执行
             // （78MB dex、无 profile）。开 R8 + 资源收缩，方法数/包体先砍一刀；
