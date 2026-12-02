@@ -1,6 +1,8 @@
 package com.example.seteasecloudmusic.core.player
 
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
 import com.example.seteasecloudmusic.core.model.Album
 import com.example.seteasecloudmusic.core.model.Artist
 import com.example.seteasecloudmusic.core.model.Track
@@ -342,5 +344,85 @@ class BackgroundPlaybackLifecycleTest {
         )
         assertEquals(listOf(3), capturedCandidates)
         assertEquals(3, picked)
+    }
+
+    @Test
+    fun exposedStatePlayerListener_overridesEveryPlayerListenerMethod() {
+        val interfaceMethods = Player.Listener::class.java.declaredMethods
+            .filter { !it.isSynthetic && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
+        for (method in interfaceMethods) {
+            val declared = runCatching {
+                ExposedStatePlayerListener::class.java.getDeclaredMethod(
+                    method.name,
+                    *method.parameterTypes
+                )
+            }.getOrNull()
+            assertTrue(
+                "ExposedStatePlayerListener 必须显式覆写 Player.Listener.${method.name}(${method.parameterTypes.joinToString { it.simpleName }})",
+                declared != null
+            )
+        }
+    }
+
+    @Test
+    fun exposedStatePlayerListener_forwardsSeekCommandsAndEventsWhileMappingPlaybackState() {
+        var receivedCommands: Player.Commands? = null
+        var receivedIsPlaying: Boolean? = null
+        var receivedDiscontinuityReason: Int? = null
+        var receivedTimeline: Timeline? = null
+        var receivedTracks: Tracks? = null
+        var receivedPlaybackState: Int? = null
+
+        val delegate = object : Player.Listener {
+            override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+                receivedCommands = availableCommands
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                receivedIsPlaying = isPlaying
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                receivedDiscontinuityReason = reason
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                receivedTimeline = timeline
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                receivedTracks = tracks
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                receivedPlaybackState = playbackState
+            }
+        }
+
+        val exposedCommands = Player.Commands.Builder().build()
+        val wrapper = ExposedStatePlayerListener(
+            delegate = delegate,
+            statusProvider = { PlayerStatus.BUFFERING },
+            availableCommandsProvider = { exposedCommands }
+        )
+
+        wrapper.onAvailableCommandsChanged(Player.Commands.EMPTY)
+        wrapper.onIsPlayingChanged(true)
+        val posInfo = Player.PositionInfo(null, 0, null, null, 0, 1000L, 1000L, -1, -1)
+        wrapper.onPositionDiscontinuity(posInfo, posInfo, Player.DISCONTINUITY_REASON_SEEK)
+        wrapper.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE)
+        wrapper.onTracksChanged(Tracks.EMPTY)
+        wrapper.onPlaybackStateChanged(Player.STATE_ENDED)
+
+        org.junit.Assert.assertSame(exposedCommands, receivedCommands)
+        assertEquals(true, receivedIsPlaying)
+        assertEquals(Player.DISCONTINUITY_REASON_SEEK, receivedDiscontinuityReason)
+        assertEquals(Timeline.EMPTY, receivedTimeline)
+        assertEquals(Tracks.EMPTY, receivedTracks)
+        assertEquals(Player.STATE_BUFFERING, receivedPlaybackState)
     }
 }

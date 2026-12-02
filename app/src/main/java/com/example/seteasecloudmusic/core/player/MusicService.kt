@@ -22,8 +22,19 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Metadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -125,6 +136,193 @@ class CoilBitmapLoader(private val context: Context) : BitmapLoader {
 }
 
 /**
+ * 显式转发 [Player.Listener] 的全部回调方法到 [delegate]，并在状态映射方法中注入控制器状态。
+ * 避免使用 Kotlin `by delegate` 接口委托导致 Java `default` 方法被静默丢弃（例如 `onAvailableCommandsChanged`）。
+ */
+@OptIn(UnstableApi::class)
+internal class ExposedStatePlayerListener(
+    private val delegate: Player.Listener,
+    private val statusProvider: () -> PlayerStatus,
+    private val availableCommandsProvider: () -> Player.Commands
+) : Player.Listener {
+
+    override fun onEvents(player: Player, events: Player.Events) {
+        delegate.onEvents(player, events)
+    }
+
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+        delegate.onTimelineChanged(timeline, reason)
+    }
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        delegate.onMediaItemTransition(mediaItem, reason)
+    }
+
+    override fun onTracksChanged(tracks: Tracks) {
+        delegate.onTracksChanged(tracks)
+    }
+
+    override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+        delegate.onMediaMetadataChanged(mediaMetadata)
+    }
+
+    override fun onPlaylistMetadataChanged(mediaMetadata: MediaMetadata) {
+        delegate.onPlaylistMetadataChanged(mediaMetadata)
+    }
+
+    override fun onIsLoadingChanged(isLoading: Boolean) {
+        delegate.onIsLoadingChanged(isLoading)
+    }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onLoadingChanged(isLoading: Boolean) {
+        delegate.onLoadingChanged(isLoading)
+    }
+
+    override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+        delegate.onAvailableCommandsChanged(availableCommandsProvider())
+    }
+
+    override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
+        delegate.onTrackSelectionParametersChanged(parameters)
+    }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onPlayerStateChanged(playWhenReady: Boolean, playbackState: Int) {
+        val status = statusProvider()
+        delegate.onPlayerStateChanged(
+            MusicService.mapExposedPlayWhenReady(playWhenReady, status),
+            MusicService.mapExposedPlaybackState(playbackState, status)
+        )
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        delegate.onPlaybackStateChanged(
+            MusicService.mapExposedPlaybackState(
+                rawState = playbackState,
+                controllerStatus = statusProvider()
+            )
+        )
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        delegate.onPlayWhenReadyChanged(
+            MusicService.mapExposedPlayWhenReady(
+                rawPlayWhenReady = playWhenReady,
+                controllerStatus = statusProvider()
+            ),
+            reason
+        )
+    }
+
+    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+        delegate.onPlaybackSuppressionReasonChanged(playbackSuppressionReason)
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        delegate.onIsPlayingChanged(isPlaying)
+    }
+
+    override fun onRepeatModeChanged(repeatMode: Int) {
+        delegate.onRepeatModeChanged(repeatMode)
+    }
+
+    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+        delegate.onShuffleModeEnabledChanged(shuffleModeEnabled)
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        delegate.onPlayerError(error)
+    }
+
+    override fun onPlayerErrorChanged(error: PlaybackException?) {
+        delegate.onPlayerErrorChanged(error)
+    }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onPositionDiscontinuity(reason: Int) {
+        delegate.onPositionDiscontinuity(reason)
+    }
+
+    override fun onPositionDiscontinuity(
+        oldPosition: Player.PositionInfo,
+        newPosition: Player.PositionInfo,
+        reason: Int
+    ) {
+        delegate.onPositionDiscontinuity(oldPosition, newPosition, reason)
+    }
+
+    override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+        delegate.onPlaybackParametersChanged(playbackParameters)
+    }
+
+    override fun onSeekBackIncrementChanged(seekBackIncrementMs: Long) {
+        delegate.onSeekBackIncrementChanged(seekBackIncrementMs)
+    }
+
+    override fun onSeekForwardIncrementChanged(seekForwardIncrementMs: Long) {
+        delegate.onSeekForwardIncrementChanged(seekForwardIncrementMs)
+    }
+
+    override fun onMaxSeekToPreviousPositionChanged(maxSeekToPreviousPositionMs: Long) {
+        delegate.onMaxSeekToPreviousPositionChanged(maxSeekToPreviousPositionMs)
+    }
+
+    override fun onAudioSessionIdChanged(audioSessionId: Int) {
+        delegate.onAudioSessionIdChanged(audioSessionId)
+    }
+
+    override fun onAudioAttributesChanged(audioAttributes: AudioAttributes) {
+        delegate.onAudioAttributesChanged(audioAttributes)
+    }
+
+    override fun onVolumeChanged(volume: Float) {
+        delegate.onVolumeChanged(volume)
+    }
+
+    override fun onSkipSilenceEnabledChanged(skipSilenceEnabled: Boolean) {
+        delegate.onSkipSilenceEnabledChanged(skipSilenceEnabled)
+    }
+
+    override fun onDeviceInfoChanged(deviceInfo: DeviceInfo) {
+        delegate.onDeviceInfoChanged(deviceInfo)
+    }
+
+    override fun onDeviceVolumeChanged(volume: Int, muted: Boolean) {
+        delegate.onDeviceVolumeChanged(volume, muted)
+    }
+
+    override fun onVideoSizeChanged(videoSize: VideoSize) {
+        delegate.onVideoSizeChanged(videoSize)
+    }
+
+    override fun onSurfaceSizeChanged(width: Int, height: Int) {
+        delegate.onSurfaceSizeChanged(width, height)
+    }
+
+    override fun onRenderedFirstFrame() {
+        delegate.onRenderedFirstFrame()
+    }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onCues(cues: List<Cue>) {
+        delegate.onCues(cues)
+    }
+
+    override fun onCues(cueGroup: CueGroup) {
+        delegate.onCues(cueGroup)
+    }
+
+    override fun onMetadata(metadata: Metadata) {
+        delegate.onMetadata(metadata)
+    }
+}
+
+/**
  * 后台音乐播放服务，基于 Media3 [MediaSessionService] 实现。
  * 持有 [ExoPlayer] 与 [MediaSession]，接管前台服务与通知生命周期，
  * 并协调系统媒体按键路由、蓝牙歌词、SuperLyric 联动及平台媒体元数据同步。
@@ -222,33 +420,11 @@ class MusicService : MediaSessionService() {
         private var dynamicMetadata: MediaMetadata? = null
 
         override fun addListener(listener: Player.Listener) {
-            val wrapped = object : Player.Listener by listener {
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    val mapped = mapExposedPlaybackState(
-                        rawState = playbackState,
-                        controllerStatus = musicPlayerController.playbackState.value.status
-                    )
-                    listener.onPlaybackStateChanged(mapped)
-                }
-
-                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                    val mapped = mapExposedPlayWhenReady(
-                        rawPlayWhenReady = playWhenReady,
-                        controllerStatus = musicPlayerController.playbackState.value.status
-                    )
-                    listener.onPlayWhenReadyChanged(mapped, reason)
-                }
-
-                @Deprecated("Deprecated in Java")
-                @Suppress("DEPRECATION")
-                override fun onPlayerStateChanged(playWhenReady: Boolean, playbackState: Int) {
-                    val status = musicPlayerController.playbackState.value.status
-                    listener.onPlayerStateChanged(
-                        mapExposedPlayWhenReady(playWhenReady, status),
-                        mapExposedPlaybackState(playbackState, status)
-                    )
-                }
-            }
+            val wrapped = ExposedStatePlayerListener(
+                delegate = listener,
+                statusProvider = { musicPlayerController.playbackState.value.status },
+                availableCommandsProvider = { availableCommands }
+            )
             wrappedListeners[listener] = wrapped
             super.addListener(wrapped)
             playerListeners.add(listener)
