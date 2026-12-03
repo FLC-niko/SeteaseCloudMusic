@@ -45,6 +45,8 @@ import androidx.media3.session.MediaStyleNotificationHelper
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.example.seteasecloudmusic.R
+import com.example.seteasecloudmusic.core.lyric.FloatingLyricOverlayController
+import com.example.seteasecloudmusic.core.lyric.FloatingLyricScrollCalculator
 import com.example.seteasecloudmusic.core.lyric.LyricLine
 import com.example.seteasecloudmusic.core.lyric.ParsedLyricsRepository
 import com.example.seteasecloudmusic.core.model.Track
@@ -340,6 +342,9 @@ class MusicService : MediaSessionService() {
     @Inject
     lateinit var playerSettingsManager: PlayerSettingsManager
 
+    @Inject
+    lateinit var floatingLyricOverlayController: FloatingLyricOverlayController
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     // 播放器实例：真正负责音频播放
@@ -355,6 +360,7 @@ class MusicService : MediaSessionService() {
     private var currentLyricJob: Job? = null
     private var lyricTickerJob: Job? = null
     private var lastBroadcastLyric: String = ""
+    private var lastFloatingLyricKey: Pair<Int, String>? = null
     private var currentTrackId: Long? = null
 
     // 小米 17 Pro 妙享背屏与平台媒体会话同步支持
@@ -692,10 +698,12 @@ class MusicService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                floatingLyricOverlayController.updatePlaybackState(isPlaying)
                 if (isPlaying) {
                     acquirePlaybackLocks()
                     SuperLyricHelper.registerPublisher()
                     lastBroadcastLyric = ""
+                    lastFloatingLyricKey = null
                     startLyricTicker()
                     mediaSession?.let { postOrUpdateForegroundNotification(it, allowStartForeground = true) }
                     val track = musicPlayerController.playbackState.value.currentTrack
@@ -781,10 +789,12 @@ class MusicService : MediaSessionService() {
                     currentLyricJob?.cancel()
                     stopLyricTicker()
                     SuperLyricHelper.sendStop()
+                    floatingLyricOverlayController.onPlaybackStopped()
                     currentLyricLines = emptyList()
                     currentLyricsHasWordTiming = false
                     rawLrcContent = ""
                     lastBroadcastLyric = ""
+                    lastFloatingLyricKey = null
                     currentArtworkBitmap = null
                     lastPlatformMetadataKey = null
                     releasePlaybackLocks()
@@ -817,10 +827,12 @@ class MusicService : MediaSessionService() {
                         currentLyricJob?.cancel()
                         stopLyricTicker()
                         SuperLyricHelper.sendStop()
+                        floatingLyricOverlayController.updateLyric("")
                         currentLyricLines = emptyList()
                         currentLyricsHasWordTiming = false
                         rawLrcContent = ""
                         lastBroadcastLyric = ""
+                        lastFloatingLyricKey = null
                         currentArtworkBitmap = null
                         loadArtworkBitmap(track.coverUrl)
                         fetchLyricsForTrack(track.id)
@@ -1018,6 +1030,26 @@ class MusicService : MediaSessionService() {
                         line.startTime <= pos && (line.endTime <= 0 || pos <= line.endTime + 1500)
                     }
                     val text = currentLine?.words?.joinToString("") { it.word }?.trim().orEmpty()
+                    val speed = p.playbackParameters.speed.takeIf { it > 0f } ?: 1f
+                    val floatingKey = currentLine?.let { it.startTime to text }
+                    if (floatingKey != lastFloatingLyricKey) {
+                        lastFloatingLyricKey = floatingKey
+                        val lineData = FloatingLyricScrollCalculator.fromLyricLine(
+                            line = currentLine,
+                            hasWordTiming = currentLyricsHasWordTiming
+                        )
+                        floatingLyricOverlayController.updateLyricLine(
+                            lineData = lineData,
+                            positionMs = pos.toLong(),
+                            playbackSpeed = speed
+                        )
+                    } else {
+                        floatingLyricOverlayController.updatePlaybackClock(
+                            positionMs = pos.toLong(),
+                            playbackSpeed = speed,
+                            playing = true
+                        )
+                    }
                     if (text != lastBroadcastLyric) {
                         lastBroadcastLyric = text
                         if (playerSettingsManager.bluetoothLyricsEnabled.value) {
@@ -1026,6 +1058,10 @@ class MusicService : MediaSessionService() {
                         broadcastLyric(track, text, pos.toLong(), p.duration)
                         sendSuperLyric(track, currentLine)
                     }
+                } else if (currentLyricLines.isEmpty() && (lastBroadcastLyric.isNotEmpty() || lastFloatingLyricKey != null)) {
+                    lastBroadcastLyric = ""
+                    lastFloatingLyricKey = null
+                    floatingLyricOverlayController.updateLyric("")
                 }
                 // 歌词匹配轮询间隔（ms，越小行切换越及时但唤醒更频繁）
                 delay(250)
@@ -1357,10 +1393,13 @@ class MusicService : MediaSessionService() {
         stopLyricTicker()
         SuperLyricHelper.sendStop()
         SuperLyricHelper.unregisterPublisher()
+        floatingLyricOverlayController.onPlaybackStopped()
         currentLyricJob?.cancel()
         currentLyricLines = emptyList()
         currentLyricsHasWordTiming = false
         rawLrcContent = ""
+        lastBroadcastLyric = ""
+        lastFloatingLyricKey = null
         cachedSessionCompat = null
         lastPlatformMetadataKey = null
         currentArtworkBitmap = null

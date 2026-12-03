@@ -1,5 +1,6 @@
 package com.example.seteasecloudmusic.feature.auth.presentation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -18,10 +19,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.seteasecloudmusic.core.settings.AppThemeMode
 import com.example.seteasecloudmusic.core.settings.OnlineAudioQuality
@@ -40,6 +46,7 @@ import com.example.seteasecloudmusic.core.ui.components.ScanDirectoriesSettingsD
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
 import com.kyant.backdrop.Backdrop
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -79,6 +86,26 @@ fun AccountLoginSheetContent(
     var showScanDirsDialog by remember { mutableStateOf(false) }
     var showThemeModeDialog by remember { mutableStateOf(false) }
     var showTopAmbientColorDialog by remember { mutableStateOf(false) }
+    var showFloatingLyricSettings by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
+    val overlayController = viewModel.floatingLyricOverlayController
+    var hasOverlayPermission by remember { mutableStateOf(overlayController.hasOverlayPermission()) }
+    DisposableEffect(lifecycleOwner, overlayController) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasOverlayPermission = overlayController.hasOverlayPermission()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+    BackHandler(enabled = showFloatingLyricSettings) {
+        showFloatingLyricSettings = false
+    }
 
     val wifiAudioQuality by viewModel.playerSettingsManager.wifiAudioQuality.collectAsStateWithLifecycle()
     val cellularAudioQuality by viewModel.playerSettingsManager.cellularAudioQuality.collectAsStateWithLifecycle()
@@ -91,8 +118,15 @@ fun AccountLoginSheetContent(
     val liquidGlassOpacity by viewModel.playerSettingsManager.liquidGlassOpacity.collectAsStateWithLifecycle()
     val bluetoothLyricsEnabled by viewModel.playerSettingsManager.bluetoothLyricsEnabled.collectAsStateWithLifecycle()
     val superLyricApiEnabled by viewModel.playerSettingsManager.superLyricApiEnabled.collectAsStateWithLifecycle()
+    val floatingLyricConfig by viewModel.playerSettingsManager.floatingLyricConfig.collectAsStateWithLifecycle()
     val predictiveBackEnabled by viewModel.playerSettingsManager.predictiveBackEnabled.collectAsStateWithLifecycle()
     val localDirectApiEnabled by viewModel.playerSettingsManager.localDirectApiEnabled.collectAsStateWithLifecycle()
+
+    val floatingLyricStatusLabel = when {
+        floatingLyricConfig.enabled && hasOverlayPermission -> "已开启"
+        floatingLyricConfig.enabled && !hasOverlayPermission -> "未授权"
+        else -> "已关闭"
+    }
 
     LaunchedEffect(viewModel.snackbarMessage) {
         viewModel.snackbarMessage.collectLatest { message ->
@@ -119,92 +153,117 @@ fun AccountLoginSheetContent(
                 .padding(horizontal = 16.dp) // 弹窗内容左右安全边距
                 .padding(top = 12.dp, bottom = 76.dp) // 底部留白为 Snackbar 提示预留空间
         ) {
-            Header(onDismiss = onDismiss)
-
-            Spacer(modifier = Modifier.height(14.dp)) // 顶栏与主体内容间距
-
-            // 已登录状态下强制展示账户主页，兜底避免再次打开时停留在登录子面板
-            val effectivePanel = if (uiState.isLoggedIn) AuthPanel.METHODS else uiState.panel
-            Crossfade(
-                targetState = effectivePanel,
-                animationSpec = tween(220), // 子面板切换淡入淡出时长（ms）
-                label = "accountPanelTransition",
-                modifier = Modifier.fillMaxWidth()
-            ) { current ->
-                when (current) {
-                    AuthPanel.METHODS -> {
-                        MethodSelectionPanel(
-                            red = red,
-                            secondary = secondary,
-                            isLoggedIn = uiState.isLoggedIn,
-                            avatarUrl = uiState.authSession?.avatarUrl,
-                            displayName = uiState.authSession?.nickname,
-                            isProcessingLogout = uiState.isLoading,
-                            onCaptchaClick = { viewModel.onCaptchaPanelOpened() },
-                            onQrClick = { viewModel.onQrPanelOpened() },
-                            wifiAudioQuality = wifiAudioQuality,
-                            onWifiAudioQualityClick = { audioQualityDialogTarget = AudioQualityDialogTarget.WIFI },
-                            cellularAudioQuality = cellularAudioQuality,
-                            onCellularAudioQualityClick = { audioQualityDialogTarget = AudioQualityDialogTarget.CELLULAR },
-                            downloadAudioQuality = downloadAudioQuality,
-                            onDownloadAudioQualityClick = { audioQualityDialogTarget = AudioQualityDialogTarget.DOWNLOAD },
-                            downloadDirectoryPath = downloadDirectoryPath,
-                            onDownloadDirectoryClick = { showDownloadDirDialog = true },
-                            scanDirectories = scanDirectories,
-                            onScanDirectoriesClick = { showScanDirsDialog = true },
-                            themeMode = themeMode,
-                            onThemeModeClick = { showThemeModeDialog = true },
-                            topAmbientEnabled = topAmbientEnabled,
-                            onTopAmbientEnabledChange = { viewModel.playerSettingsManager.setTopAmbientEnabled(it) },
-                            topAmbientColorArgb = topAmbientColorArgb,
-                            onTopAmbientColorClick = { showTopAmbientColorDialog = true },
-                            liquidGlassOpacity = liquidGlassOpacity,
-                            onLiquidGlassOpacityChange = {
-                                viewModel.playerSettingsManager.setLiquidGlassOpacity(it, persist = false)
-                            },
-                            onLiquidGlassOpacityChangeFinished = {
-                                viewModel.playerSettingsManager.setLiquidGlassOpacity(it, persist = true)
-                            },
-                            bluetoothLyricsEnabled = bluetoothLyricsEnabled,
-                            onBluetoothLyricsChange = { viewModel.playerSettingsManager.setBluetoothLyricsEnabled(it) },
-                            superLyricApiEnabled = superLyricApiEnabled,
-                            onSuperLyricApiChange = { viewModel.playerSettingsManager.setSuperLyricApiEnabled(it) },
-                            predictiveBackEnabled = predictiveBackEnabled,
-                            onPredictiveBackChange = { viewModel.playerSettingsManager.setPredictiveBackEnabled(it) },
-                            localDirectApiEnabled = localDirectApiEnabled,
-                            onLocalDirectApiChange = { viewModel.playerSettingsManager.setLocalDirectApiEnabled(it) },
-                            onLogoutClick = { viewModel.onRequestLogout() }
-                        )
+            if (showFloatingLyricSettings) {
+                FloatingLyricSettingsPanel(
+                    config = floatingLyricConfig,
+                    overlayController = overlayController,
+                    onBack = { showFloatingLyricSettings = false },
+                    onEnabledChange = { viewModel.playerSettingsManager.setFloatingLyricEnabled(it) },
+                    onXFractionChange = { value, persist ->
+                        viewModel.playerSettingsManager.setFloatingLyricXFraction(value, persist = persist)
+                    },
+                    onYFractionChange = { value, persist ->
+                        viewModel.playerSettingsManager.setFloatingLyricYFraction(value, persist = persist)
+                    },
+                    onWidthFractionChange = { value, persist ->
+                        viewModel.playerSettingsManager.setFloatingLyricWidthFraction(value, persist = persist)
+                    },
+                    onColorChange = { viewModel.playerSettingsManager.setFloatingLyricColorArgb(it) },
+                    onResetAppearance = { viewModel.playerSettingsManager.resetFloatingLyricAppearance() },
+                    onShowMessage = { msg ->
+                        coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                     }
+                )
+            } else {
+                Header(onDismiss = onDismiss)
 
-                    AuthPanel.CAPTCHA -> {
-                        CaptchaPanel(
-                            red = red,
-                            helperText = uiState.errorMessage,
-                            isRiskControlError = uiState.isRiskControlError,
-                            phone = uiState.phone,
-                            captcha = uiState.captcha,
-                            captchaCooldownSeconds = uiState.captchaCooldownSeconds,
-                            isLoading = uiState.isLoading,
-                            onPhoneChange = { viewModel.onPhoneChanged(it) },
-                            onCaptchaChange = { viewModel.onCaptchaChanged(it) },
-                            onBack = { viewModel.onBackToMethods() },
-                            onSendCaptcha = { viewModel.onSendCaptcha() },
-                            onLogin = { viewModel.onCaptchaLogin() },
-                            onSwitchToQr = { viewModel.onQrPanelOpened() }
-                        )
-                    }
+                Spacer(modifier = Modifier.height(14.dp)) // 顶栏与主体内容间距
 
-                    AuthPanel.QR -> {
-                        QrPanel(
-                            red = red,
-                            secondary = secondary,
-                            qrHint = uiState.qrHint,
-                            qrImageBase64 = uiState.qrLoginStart?.qrImageBase64,
-                            isLoading = uiState.isLoading,
-                            onBack = { viewModel.onBackToMethods() },
-                            onRefresh = { viewModel.onRefreshQr() }
-                        )
+                // 已登录状态下强制展示账户主页，兜底避免再次打开时停留在登录子面板
+                val effectivePanel = if (uiState.isLoggedIn) AuthPanel.METHODS else uiState.panel
+                Crossfade(
+                    targetState = effectivePanel,
+                    animationSpec = tween(220), // 子面板切换淡入淡出时长（ms）
+                    label = "accountPanelTransition",
+                    modifier = Modifier.fillMaxWidth()
+                ) { current ->
+                    when (current) {
+                        AuthPanel.METHODS -> {
+                            MethodSelectionPanel(
+                                red = red,
+                                secondary = secondary,
+                                isLoggedIn = uiState.isLoggedIn,
+                                avatarUrl = uiState.authSession?.avatarUrl,
+                                displayName = uiState.authSession?.nickname,
+                                isProcessingLogout = uiState.isLoading,
+                                onCaptchaClick = { viewModel.onCaptchaPanelOpened() },
+                                onQrClick = { viewModel.onQrPanelOpened() },
+                                wifiAudioQuality = wifiAudioQuality,
+                                onWifiAudioQualityClick = { audioQualityDialogTarget = AudioQualityDialogTarget.WIFI },
+                                cellularAudioQuality = cellularAudioQuality,
+                                onCellularAudioQualityClick = { audioQualityDialogTarget = AudioQualityDialogTarget.CELLULAR },
+                                downloadAudioQuality = downloadAudioQuality,
+                                onDownloadAudioQualityClick = { audioQualityDialogTarget = AudioQualityDialogTarget.DOWNLOAD },
+                                downloadDirectoryPath = downloadDirectoryPath,
+                                onDownloadDirectoryClick = { showDownloadDirDialog = true },
+                                scanDirectories = scanDirectories,
+                                onScanDirectoriesClick = { showScanDirsDialog = true },
+                                themeMode = themeMode,
+                                onThemeModeClick = { showThemeModeDialog = true },
+                                topAmbientEnabled = topAmbientEnabled,
+                                onTopAmbientEnabledChange = { viewModel.playerSettingsManager.setTopAmbientEnabled(it) },
+                                topAmbientColorArgb = topAmbientColorArgb,
+                                onTopAmbientColorClick = { showTopAmbientColorDialog = true },
+                                liquidGlassOpacity = liquidGlassOpacity,
+                                onLiquidGlassOpacityChange = {
+                                    viewModel.playerSettingsManager.setLiquidGlassOpacity(it, persist = false)
+                                },
+                                onLiquidGlassOpacityChangeFinished = {
+                                    viewModel.playerSettingsManager.setLiquidGlassOpacity(it, persist = true)
+                                },
+                                bluetoothLyricsEnabled = bluetoothLyricsEnabled,
+                                onBluetoothLyricsChange = { viewModel.playerSettingsManager.setBluetoothLyricsEnabled(it) },
+                                superLyricApiEnabled = superLyricApiEnabled,
+                                onSuperLyricApiChange = { viewModel.playerSettingsManager.setSuperLyricApiEnabled(it) },
+                                floatingLyricStatusLabel = floatingLyricStatusLabel,
+                                onFloatingLyricClick = { showFloatingLyricSettings = true },
+                                predictiveBackEnabled = predictiveBackEnabled,
+                                onPredictiveBackChange = { viewModel.playerSettingsManager.setPredictiveBackEnabled(it) },
+                                localDirectApiEnabled = localDirectApiEnabled,
+                                onLocalDirectApiChange = { viewModel.playerSettingsManager.setLocalDirectApiEnabled(it) },
+                                onLogoutClick = { viewModel.onRequestLogout() }
+                            )
+                        }
+
+                        AuthPanel.CAPTCHA -> {
+                            CaptchaPanel(
+                                red = red,
+                                helperText = uiState.errorMessage,
+                                isRiskControlError = uiState.isRiskControlError,
+                                phone = uiState.phone,
+                                captcha = uiState.captcha,
+                                captchaCooldownSeconds = uiState.captchaCooldownSeconds,
+                                isLoading = uiState.isLoading,
+                                onPhoneChange = { viewModel.onPhoneChanged(it) },
+                                onCaptchaChange = { viewModel.onCaptchaChanged(it) },
+                                onBack = { viewModel.onBackToMethods() },
+                                onSendCaptcha = { viewModel.onSendCaptcha() },
+                                onLogin = { viewModel.onCaptchaLogin() },
+                                onSwitchToQr = { viewModel.onQrPanelOpened() }
+                            )
+                        }
+
+                        AuthPanel.QR -> {
+                            QrPanel(
+                                red = red,
+                                secondary = secondary,
+                                qrHint = uiState.qrHint,
+                                qrImageBase64 = uiState.qrLoginStart?.qrImageBase64,
+                                isLoading = uiState.isLoading,
+                                onBack = { viewModel.onBackToMethods() },
+                                onRefresh = { viewModel.onRefreshQr() }
+                            )
+                        }
                     }
                 }
             }
@@ -364,6 +423,8 @@ private fun MethodSelectionPanel(
     onBluetoothLyricsChange: (Boolean) -> Unit,
     superLyricApiEnabled: Boolean,
     onSuperLyricApiChange: (Boolean) -> Unit,
+    floatingLyricStatusLabel: String,
+    onFloatingLyricClick: () -> Unit,
     predictiveBackEnabled: Boolean,
     onPredictiveBackChange: (Boolean) -> Unit,
     localDirectApiEnabled: Boolean,
@@ -420,6 +481,8 @@ private fun MethodSelectionPanel(
             onBluetoothLyricsChange = onBluetoothLyricsChange,
             superLyricApiEnabled = superLyricApiEnabled,
             onSuperLyricApiChange = onSuperLyricApiChange,
+            floatingLyricStatusLabel = floatingLyricStatusLabel,
+            onFloatingLyricClick = onFloatingLyricClick,
             downloadAudioQuality = downloadAudioQuality,
             onDownloadAudioQualityClick = onDownloadAudioQualityClick,
             downloadDirectoryPath = downloadDirectoryPath,

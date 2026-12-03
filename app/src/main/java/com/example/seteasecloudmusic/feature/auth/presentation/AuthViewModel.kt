@@ -69,7 +69,8 @@ class AuthViewModel @Inject constructor(
     private val refreshSessionUseCase: RefreshSessionUseCase,
     private val logoutUseCase: LogoutUseCase,
     private val localMusicRepository: LocalMusicRepository,
-    val playerSettingsManager: com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
+    val playerSettingsManager: com.example.seteasecloudmusic.core.settings.PlayerSettingsManager,
+    val floatingLyricOverlayController: com.example.seteasecloudmusic.core.lyric.FloatingLyricOverlayController
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AuthUiState())

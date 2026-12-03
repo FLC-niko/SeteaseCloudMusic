@@ -59,6 +59,8 @@ internal fun AppSettingsSections(
     onBluetoothLyricsChange: (Boolean) -> Unit,
     superLyricApiEnabled: Boolean,
     onSuperLyricApiChange: (Boolean) -> Unit,
+    floatingLyricStatusLabel: String,
+    onFloatingLyricClick: () -> Unit,
     downloadAudioQuality: OnlineAudioQuality,
     onDownloadAudioQualityClick: () -> Unit,
     downloadDirectoryPath: String,
@@ -125,6 +127,18 @@ internal fun AppSettingsSections(
                 summary = "适配状态栏、灵动岛与背屏歌词协议",
                 checked = superLyricApiEnabled,
                 onCheckedChange = onSuperLyricApiChange
+            )
+            ArrowPreference(
+                title = "悬浮窗歌词",
+                summary = "在桌面与状态栏悬浮展示实时歌词，可调位置、宽度与颜色",
+                endActions = {
+                    Text(
+                        text = floatingLyricStatusLabel,
+                        fontSize = 14.sp,
+                        color = colors.textSecondary
+                    )
+                },
+                onClick = onFloatingLyricClick
             )
         }
 

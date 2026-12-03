@@ -22,6 +22,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import com.example.seteasecloudmusic.core.download.DownloadEvent
 import com.example.seteasecloudmusic.core.download.TrackDownloadManager
+import com.example.seteasecloudmusic.core.lyric.FloatingLyricOverlayController
 import com.example.seteasecloudmusic.core.player.FavoriteTracksManager
 import com.example.seteasecloudmusic.core.player.MusicPlayerController
 import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
@@ -49,6 +50,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var trackDownloadManager: TrackDownloadManager
+
+    @Inject
+    lateinit var floatingLyricOverlayController: FloatingLyricOverlayController
 
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
@@ -118,6 +122,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        floatingLyricOverlayController.refreshOverlayState()
     }
 
     private fun requestNotificationPermissionOnceIfNeeded() {

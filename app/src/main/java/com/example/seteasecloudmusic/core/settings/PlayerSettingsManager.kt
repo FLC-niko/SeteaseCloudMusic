@@ -1,6 +1,7 @@
 package com.example.seteasecloudmusic.core.settings
 
 import android.content.Context
+import com.example.seteasecloudmusic.core.lyric.FloatingLyricConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,6 +75,9 @@ class PlayerSettingsManager @Inject constructor(
 
     private val _superLyricApiEnabled = MutableStateFlow(loadSavedSuperLyricApi())
     val superLyricApiEnabled: StateFlow<Boolean> = _superLyricApiEnabled.asStateFlow()
+
+    private val _floatingLyricConfig = MutableStateFlow(loadSavedFloatingLyricConfig())
+    val floatingLyricConfig: StateFlow<FloatingLyricConfig> = _floatingLyricConfig.asStateFlow()
 
     // endregion
 
@@ -153,6 +157,53 @@ class PlayerSettingsManager @Inject constructor(
     fun setSuperLyricApiEnabled(enabled: Boolean) {
         _superLyricApiEnabled.value = enabled
         prefs.edit().putBoolean(KEY_SUPER_LYRIC_API, enabled).apply()
+    }
+
+    fun setFloatingLyricEnabled(enabled: Boolean) {
+        val updated = _floatingLyricConfig.value.copy(enabled = enabled).sanitized()
+        _floatingLyricConfig.value = updated
+        prefs.edit().putBoolean(KEY_FLOATING_LYRIC_ENABLED, updated.enabled).apply()
+    }
+
+    fun setFloatingLyricXFraction(fraction: Float, persist: Boolean = true) {
+        val updated = _floatingLyricConfig.value.copy(xFraction = fraction).sanitized()
+        _floatingLyricConfig.value = updated
+        if (persist) {
+            prefs.edit().putFloat(KEY_FLOATING_LYRIC_X, updated.xFraction).apply()
+        }
+    }
+
+    fun setFloatingLyricYFraction(fraction: Float, persist: Boolean = true) {
+        val updated = _floatingLyricConfig.value.copy(yFraction = fraction).sanitized()
+        _floatingLyricConfig.value = updated
+        if (persist) {
+            prefs.edit().putFloat(KEY_FLOATING_LYRIC_Y, updated.yFraction).apply()
+        }
+    }
+
+    fun setFloatingLyricWidthFraction(fraction: Float, persist: Boolean = true) {
+        val updated = _floatingLyricConfig.value.copy(widthFraction = fraction).sanitized()
+        _floatingLyricConfig.value = updated
+        if (persist) {
+            prefs.edit().putFloat(KEY_FLOATING_LYRIC_WIDTH, updated.widthFraction).apply()
+        }
+    }
+
+    fun setFloatingLyricColorArgb(argb: Int) {
+        val updated = _floatingLyricConfig.value.copy(colorArgb = argb).sanitized()
+        _floatingLyricConfig.value = updated
+        prefs.edit().putInt(KEY_FLOATING_LYRIC_COLOR, updated.colorArgb).apply()
+    }
+
+    fun resetFloatingLyricAppearance() {
+        val updated = FloatingLyricConfig(enabled = _floatingLyricConfig.value.enabled).sanitized()
+        _floatingLyricConfig.value = updated
+        prefs.edit()
+            .putFloat(KEY_FLOATING_LYRIC_X, updated.xFraction)
+            .putFloat(KEY_FLOATING_LYRIC_Y, updated.yFraction)
+            .putFloat(KEY_FLOATING_LYRIC_WIDTH, updated.widthFraction)
+            .putInt(KEY_FLOATING_LYRIC_COLOR, updated.colorArgb)
+            .apply()
     }
 
     // endregion
@@ -259,6 +310,16 @@ class PlayerSettingsManager @Inject constructor(
         return prefs.getBoolean(KEY_SUPER_LYRIC_API, true)
     }
 
+    private fun loadSavedFloatingLyricConfig(): FloatingLyricConfig {
+        return FloatingLyricConfig(
+            enabled = prefs.getBoolean(KEY_FLOATING_LYRIC_ENABLED, false),
+            xFraction = prefs.getFloat(KEY_FLOATING_LYRIC_X, FloatingLyricConfig.DEFAULT_X_FRACTION),
+            yFraction = prefs.getFloat(KEY_FLOATING_LYRIC_Y, FloatingLyricConfig.DEFAULT_Y_FRACTION),
+            widthFraction = prefs.getFloat(KEY_FLOATING_LYRIC_WIDTH, FloatingLyricConfig.DEFAULT_WIDTH_FRACTION),
+            colorArgb = prefs.getInt(KEY_FLOATING_LYRIC_COLOR, FloatingLyricConfig.DEFAULT_COLOR_ARGB)
+        ).sanitized()
+    }
+
     private fun loadSavedDownloadDirectory(): String {
         val saved = prefs.getString(KEY_DOWNLOAD_DIRECTORY, null)
         return saved?.let(::normalizeDirectoryPath)?.takeIf { it.isNotBlank() }
@@ -327,6 +388,11 @@ class PlayerSettingsManager @Inject constructor(
         private const val KEY_CELLULAR_AUDIO_QUALITY = "player_audio_quality_cellular"
         private const val KEY_BLUETOOTH_LYRICS = "player_bluetooth_lyrics"     // 蓝牙歌词推送开关 Key（默认 false）
         private const val KEY_SUPER_LYRIC_API = "player_super_lyric_api"       // 超级歌词/状态栏歌词开关 Key（默认 true）
+        private const val KEY_FLOATING_LYRIC_ENABLED = "player_floating_lyric_enabled"
+        private const val KEY_FLOATING_LYRIC_X = "player_floating_lyric_x_fraction"
+        private const val KEY_FLOATING_LYRIC_Y = "player_floating_lyric_y_fraction"
+        private const val KEY_FLOATING_LYRIC_WIDTH = "player_floating_lyric_width_fraction"
+        private const val KEY_FLOATING_LYRIC_COLOR = "player_floating_lyric_color_argb"
 
         // 2. 下载与本地 Keys
         private const val KEY_DOWNLOAD_AUDIO_QUALITY = "download_audio_quality"
