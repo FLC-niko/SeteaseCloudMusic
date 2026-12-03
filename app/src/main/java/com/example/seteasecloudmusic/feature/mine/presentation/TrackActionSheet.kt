@@ -100,6 +100,29 @@ enum class TrackActionSheetPage {
     SELECT_ARTIST
 }
 
+private const val DIRECTORY_SCAN_LOCAL_ID_MASK = 0x40000000_00000000L
+
+/**
+ * 判断曲目是否为仅含本地扫描元数据的纯本地歌曲（无真实在线歌手/专辑 ID）。
+ * 在线歌曲命中本地文件省流播放（如“本地音乐 · 智能匹配省流”）时仍保留有效的在线歌手/专辑 ID，应返回 false。
+ */
+internal fun isPureLocalMetadataTrack(track: Track): Boolean {
+    if (track.id <= 0L) return true
+    if ((track.id and DIRECTORY_SCAN_LOCAL_ID_MASK) != 0L) return true
+    val sourceLabel = track.audioSourceLabel
+    if (sourceLabel == "本地音乐 · MediaStore" || sourceLabel == "本地音乐 · 目录扫描") {
+        return true
+    }
+    val isLocalAudioSource = track.audioQualityLevel == "local" ||
+        track.playableUrl?.let { url ->
+            url.startsWith("content:") || url.startsWith("file:") || url.startsWith("/")
+        } == true
+    val hasSyntheticDuplicateIds = track.artists.size == 1 &&
+        track.artists.first().id == track.id &&
+        track.album.id == track.id
+    return isLocalAudioSource && hasSyntheticDuplicateIds
+}
+
 /**
  * 歌单曲目与播放页共用的歌曲更多操作二级菜单（底栏抽屉）。
  * 菜单项顺序：
@@ -129,15 +152,11 @@ fun TrackActionSheet(
     var currentPage by remember(track.id) { mutableStateOf(TrackActionSheetPage.ACTIONS) }
     val colors = AppTheme.colors
 
-    val isLocalTrack = remember(track) {
-        track.audioQualityLevel == "local" ||
-            track.id < 0L ||
-            track.playableUrl?.let { url ->
-                url.startsWith("content:") || url.startsWith("file:") || url.startsWith("/")
-            } == true
+    val isPureLocalMetadata = remember(track) {
+        isPureLocalMetadataTrack(track)
     }
-    val navigableArtists = remember(track, isLocalTrack) {
-        if (isLocalTrack) {
+    val navigableArtists = remember(track, isPureLocalMetadata) {
+        if (isPureLocalMetadata) {
             emptyList()
         } else {
             track.artists
@@ -145,7 +164,7 @@ fun TrackActionSheet(
                 .distinctBy { it.id }
         }
     }
-    val hasNavigableAlbum = !isLocalTrack && track.album.id > 0L
+    val hasNavigableAlbum = !isPureLocalMetadata && track.album.id > 0L
 
     val navigateToArtist: (Artist) -> Unit = { artist ->
         onDismiss()
