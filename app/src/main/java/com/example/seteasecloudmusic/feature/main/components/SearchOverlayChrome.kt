@@ -1,6 +1,5 @@
 package com.example.seteasecloudmusic.feature.main.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
@@ -30,7 +29,9 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.seteasecloudmusic.core.ui.components.BouncyClickableDefaults
 import com.example.seteasecloudmusic.core.ui.components.UserAvatarButton
+import com.example.seteasecloudmusic.core.ui.components.bouncyClickable
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
 import com.example.seteasecloudmusic.feature.search.presentation.SearchViewModel
 import com.kyant.backdrop.Backdrop
@@ -180,7 +181,9 @@ internal fun SearchQueryInputContent(
                         tint = colors.textSecondary,
                         modifier = Modifier
                             .size(18.dp)
-                            .clickable { viewModel.onClearQuery() }
+                            .bouncyClickable(pressedScale = BouncyClickableDefaults.CompactPressedScale) {
+                                viewModel.onClearQuery()
+                            }
                     )
                 }
             }

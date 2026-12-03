@@ -289,10 +289,12 @@ fun Modifier.liquidGlass(
         )
     } else null
 
+    val glassShape = remember(cornerRadius) { RoundedRectangle(cornerRadius) }
+
     return this
         .drawBackdrop(
             backdrop = backdrop,
-            shape = { RoundedRectangle(cornerRadius) },
+            shape = { glassShape },
             highlight = null,
             shadow = if (shadowSpec != null) ({ shadowSpec }) else null,
             effects = {
@@ -374,9 +376,11 @@ fun GlassSurface(
     borderWidth: Dp = 1.dp,
     isDarkSurface: Boolean = AppTheme.isDark,
     interactiveHighlight: Boolean = false,
+    layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val baseBloom = if (isDarkSurface) BloomStrokeDefaults.OuterDark else BloomStrokeDefaults.OuterLight
+    val glassShape = remember(cornerRadius) { RoundedRectangle(cornerRadius) }
     Box(
         modifier = modifier
             .liquidGlass(
@@ -387,10 +391,11 @@ fun GlassSurface(
                 enableShadow = true,
                 enableBloomStroke = borderWidth > 0.dp,
                 bloomStyle = if (borderWidth > 0.dp) baseBloom.copy(strokeWidth = borderWidth) else baseBloom,
-                enableNoiseDither = true
+                enableNoiseDither = true,
+                layerBlock = layerBlock
             )
             .interactiveGlassHighlight(
-                shape = RoundedRectangle(cornerRadius),
+                shape = glassShape,
                 enabled = interactiveHighlight,
                 isDarkSurface = isDarkSurface
             ),

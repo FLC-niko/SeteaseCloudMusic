@@ -3,17 +3,12 @@ package com.example.seteasecloudmusic.feature.home.presentation
 import com.example.seteasecloudmusic.core.ui.components.ScrollingPosterWall
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +20,7 @@ import androidx.compose.ui.zIndex
 import com.example.seteasecloudmusic.feature.mine.domain.model.PlaylistDetail
 import com.example.seteasecloudmusic.feature.mine.presentation.PlaylistDetailScreen
 import com.example.seteasecloudmusic.feature.mine.presentation.PlaylistDetailStyle
+import com.example.seteasecloudmusic.core.ui.components.HorizontalSlideOverlayContainer
 import com.example.seteasecloudmusic.core.ui.components.LocalGlassBackdrop
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -64,6 +60,10 @@ import androidx.compose.foundation.shape.CircleShape
 import com.example.seteasecloudmusic.feature.home.domain.repository.RadarPlaylistData
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.seteasecloudmusic.core.ui.components.AppLoadingIndicator
+import com.example.seteasecloudmusic.core.ui.components.BouncyClickableDefaults
+import com.example.seteasecloudmusic.core.ui.components.bouncyClickable
+import com.example.seteasecloudmusic.core.ui.components.bouncyPressClickable
+import com.example.seteasecloudmusic.core.ui.components.rememberBouncyPressState
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -458,26 +458,11 @@ internal fun HomeScreenContent(
             )
         }
     } else {
-        AnimatedVisibility(
+        HorizontalSlideOverlayContainer(
             visible = uiState.activePlaylistDetail != null,
-            enter = slideInHorizontally(
-                initialOffsetX = { fullWidth -> fullWidth },
-                // 详情页滑入弹簧参数：dampingRatio 控制回弹，stiffness 控制响应速度
-                animationSpec = spring(dampingRatio = 0.92f, stiffness = 260f)
-            ),
-            exit = if (isForeground) {
-                slideOutHorizontally(
-                    targetOffsetX = { fullWidth -> fullWidth },
-                    // 详情页滑出弹簧参数（略高刚度以加快退出）
-                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f)
-                )
-            } else {
-                ExitTransition.None
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(20f)
-        ) {
+            animateExit = isForeground,
+            modifier = Modifier.zIndex(20f)
+        ) { isTransitioning ->
             val displayDetail = uiState.activePlaylistDetail ?: lastPlaylistDetail.value
             displayDetail?.let { detail ->
                 androidx.compose.runtime.key(playlistOpenCounter.intValue) {
@@ -492,7 +477,8 @@ internal fun HomeScreenContent(
                         onPlayTrack = onTrackClick,
                         onPlayAll = { onPlayAll(detail.tracks) },
                         onShufflePlay = { onShufflePlay(detail.tracks) },
-                        defaultStyle = homeDetailDefaultStyle(detail)
+                        defaultStyle = homeDetailDefaultStyle(detail),
+                        isTransitioning = isTransitioning
                     )
                 }
             }
@@ -546,6 +532,7 @@ private fun DailyRecommendPosterWall(
     val wallCovers = remember(tracks) {
         tracks.mapNotNull { it.coverUrl?.takeIf(String::isNotBlank) }
     }
+    val pressState = rememberBouncyPressState(pressedScale = BouncyClickableDefaults.LargeCardPressedScale)
 
     Box(
         modifier = modifier
@@ -553,14 +540,18 @@ private fun DailyRecommendPosterWall(
             .heightIn(max = if (LocalAdaptiveWindow.current.width >= 600.dp) 380.dp else Dp.Unspecified)
             // 海报墙卡片宽高比
             .aspectRatio(1.08f)
+            .bouncyPressClickable(
+                state = pressState,
+                onClick = onClick
+            )
             // 海报墙卡片超椭圆圆角
             .squircleClip(24.dp)
             .background(PosterWallSurface)
-            .clickable(onClick = onClick)
     ) {
         ScrollingPosterWall(
             covers = wallCovers,
             isAnimating = isAnimating,
+            isPausedProvider = { pressState.isAnimating },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -1200,9 +1191,12 @@ private fun BigCardPlaylistItem(
             // 推荐歌单大卡片宽高与超椭圆圆角
             .width(160.dp)
             .height(215.dp)
+            .bouncyClickable(
+                pressedScale = BouncyClickableDefaults.CardPressedScale,
+                onClick = onClick
+            )
             .squircleClip(18.dp)
             .drawBehind { drawRect(animatedExtendColor) }
-            .clickable(onClick = onClick)
     ) {
         // 顶部 1:1 完整正方形封面，避免左右裁剪
         Box(
@@ -1277,8 +1271,11 @@ private fun BigCardPlaylistItem(
             Box(
                 modifier = Modifier
                     .size(32.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onPlayClick),
+                    .bouncyClickable(
+                        pressedScale = BouncyClickableDefaults.CompactPressedScale,
+                        onClick = onPlayClick
+                    )
+                    .clip(CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1335,10 +1332,13 @@ private fun SimiSongsRoamStyleCard(
             // 卡片尺寸、超椭圆圆角与描边宽度
             .width(160.dp)
             .height(215.dp)
+            .bouncyClickable(
+                pressedScale = BouncyClickableDefaults.CardPressedScale,
+                onClick = onClick
+            )
             .squircleClip(18.dp)
             .drawBehind { drawRect(animatedBgState.value) }
             .squircleBorder(0.5.dp, AppTheme.colors.coverBorder, 18.dp)
-            .clickable(onClick = onClick)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -1407,8 +1407,11 @@ private fun SimiSongsRoamStyleCard(
                     Box(
                         modifier = Modifier
                             .size(32.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onPlayClick),
+                            .bouncyClickable(
+                                pressedScale = BouncyClickableDefaults.CompactPressedScale,
+                                onClick = onPlayClick
+                            )
+                            .clip(CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(

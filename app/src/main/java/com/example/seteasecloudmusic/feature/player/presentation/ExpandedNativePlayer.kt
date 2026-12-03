@@ -37,6 +37,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import com.example.seteasecloudmusic.core.ui.components.AppLoadingIndicator
+import com.example.seteasecloudmusic.core.ui.components.BouncyClickableDefaults
+import com.example.seteasecloudmusic.core.ui.components.bouncyClickable
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -390,8 +392,11 @@ private fun PlayerTrackCaption(
             Box(
                 Modifier
                     .size(38.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onToggleStar),
+                    .bouncyClickable(
+                        pressedScale = BouncyClickableDefaults.CompactPressedScale,
+                        onClick = onToggleStar
+                    )
+                    .clip(CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 AppleMusicHeartIcon(isLiked = isStarred, size = 23.dp)
@@ -400,8 +405,11 @@ private fun PlayerTrackCaption(
             Box(
                 Modifier
                     .size(38.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onMore),
+                    .bouncyClickable(
+                        pressedScale = BouncyClickableDefaults.CompactPressedScale,
+                        onClick = onMore
+                    )
+                    .clip(CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 AppleMusicMoreIcon(size = 23.dp)

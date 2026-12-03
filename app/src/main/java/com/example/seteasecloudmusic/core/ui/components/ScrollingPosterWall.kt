@@ -1,10 +1,9 @@
 package com.example.seteasecloudmusic.core.ui.components
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredHeight
@@ -15,13 +14,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -29,20 +33,27 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import coil.compose.AsyncImage
+import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import com.example.seteasecloudmusic.core.common.toCoverThumbnailUrl
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 
+private val PosterCellFallbackColor = Color(0xFF26262E)
+private const val PosterCellThumbPx = 280 // 海报墙单元格缩略图采样尺寸（px）
+
 /**
- * 倾斜交替滚动的封面海报墙，支持页面不可见或退后台时自动暂停帧回调。
+ * 倾斜交替滚动的封面海报墙，支持页面不可见、退后台或按压卡片时暂停帧回调（零重组）。
+ *
+ * 将原有的 75 个 `Box` + 75 个 `AsyncImage` 合并为去重共享 `Painter`（≤20 个请求）与 5 列轻量 `Canvas`，
+ * 大幅降低首帧组合节点数、Coil 并发解码及旋转离屏合成开销。
  */
 @Composable
 fun ScrollingPosterWall(
     covers: List<String>,
     modifier: Modifier = Modifier,
-    isAnimating: Boolean = true
+    isAnimating: Boolean = true,
+    isPausedProvider: (() -> Boolean)? = null
 ) {
     if (covers.isEmpty()) return
 
@@ -61,13 +72,18 @@ fun ScrollingPosterWall(
         val cycleDurationNanos = 64_000_000_000.0
         while (isActive) {
             withFrameNanos { frameNanos ->
-                if (lastFrameNanos != 0L) {
-                    // 单帧时间步长上限 100ms，防止切后台恢复时大幅跳帧
-                    val dtNanos = (frameNanos - lastFrameNanos).coerceIn(0L, 100_000_000L)
-                    scrollProgressState.floatValue =
-                        (scrollProgressState.floatValue + (dtNanos / cycleDurationNanos).toFloat()) % 1f
+                if (isPausedProvider?.invoke() == true) {
+                    // 按压或回弹期间保持时间戳推进但不修改滚动状态，避免触发外层离屏圆角缓冲每帧重绘
+                    lastFrameNanos = frameNanos
+                } else {
+                    if (lastFrameNanos != 0L) {
+                        // 单帧时间步长上限 100ms，防止切后台恢复时大幅跳帧
+                        val dtNanos = (frameNanos - lastFrameNanos).coerceIn(0L, 100_000_000L)
+                        scrollProgressState.floatValue =
+                            (scrollProgressState.floatValue + (dtNanos / cycleDurationNanos).toFloat()) % 1f
+                    }
+                    lastFrameNanos = frameNanos
                 }
-                lastFrameNanos = frameNanos
             }
         }
     }
@@ -75,6 +91,7 @@ fun ScrollingPosterWall(
     BoxWithConstraints(
         modifier = modifier.clipToBounds()
     ) {
+        val context = LocalContext.current
         val density = LocalDensity.current
         val distinctCovers = remember(covers) { covers.distinct() }
 
@@ -96,6 +113,47 @@ fun ScrollingPosterWall(
         val canvasWidth = colWidth * colCount
         val canvasHeight = colWidth * totalRows
 
+        val columnUrlsList = remember(distinctCovers, cycleCount) {
+            List(colCount) { colIndex ->
+                if (distinctCovers.isEmpty()) emptyList()
+                else {
+                    val count = distinctCovers.size
+                    List(cycleCount) { i ->
+                        val index = if (colIndex in 1..3) {
+                            // 中间三列（colIndex 1、2、3）：均分所有去重封面，互不重复
+                            val midIndex = colIndex - 1
+                            (midIndex * cycleCount + i) % count
+                        } else {
+                            // 边上两列（colIndex 0、4）：重新均分到这两列
+                            val outerIndex = if (colIndex == 0) 0 else 1
+                            (outerIndex * (count / 2) + i) % count
+                        }
+                        distinctCovers[index].toCoverThumbnailUrl(PosterCellThumbPx)
+                    }
+                }
+            }
+        }
+
+        val uniqueUrls = remember(columnUrlsList) {
+            columnUrlsList.flatten().distinct()
+        }
+
+        val paintersByUrl = buildMap(uniqueUrls.size) {
+            uniqueUrls.forEach { url ->
+                key(url) {
+                    val request = remember(context, url) {
+                        ImageRequest.Builder(context)
+                            .data(url)
+                            .size(PosterCellThumbPx, PosterCellThumbPx)
+                            // 关闭 crossfade 渐变，避免大量小格并发加载时产生额外 alpha 混合开销
+                            .crossfade(false)
+                            .build()
+                    }
+                    put(url, rememberAsyncImagePainter(model = request, contentScale = ContentScale.Crop))
+                }
+            }
+        }
+
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -114,25 +172,8 @@ fun ScrollingPosterWall(
                     horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     repeat(colCount) { colIndex ->
-                        val columnCovers = remember(distinctCovers, colIndex, cycleCount) {
-                            if (distinctCovers.isEmpty()) emptyList()
-                            else {
-                                val count = distinctCovers.size
-                                List(cycleCount) { i ->
-                                    val index = if (colIndex in 1..3) {
-                                        // 中间三列（colIndex 1、2、3）：均分所有去重封面，互不重复
-                                        val midIndex = colIndex - 1
-                                        (midIndex * cycleCount + i) % count
-                                    } else {
-                                        // 边上两列（colIndex 0、4）：重新均分到这两列
-                                        val outerIndex = if (colIndex == 0) 0 else 1
-                                        (outerIndex * (count / 2) + i) % count
-                                    }
-                                    // 海报墙单元格缩略图目标边长（px）
-                                    distinctCovers[index].toCoverThumbnailUrl(280)
-                                }
-                            }
-                        }
+                        val columnUrls = columnUrlsList[colIndex]
+                        val columnPainters = columnUrls.map { paintersByUrl[it] }
 
                         // 5 列交替滚动（倾斜方向为右上到左下）：
                         // colIndex 1（左侧列）和 colIndex 3（右侧列）沿列往左下滚动
@@ -140,7 +181,7 @@ fun ScrollingPosterWall(
                         // 外侧两列（colIndex 0、4）配合交替
                         val isScrollingDown = (colIndex % 2 == 1)
 
-                        Column(
+                        Canvas(
                             modifier = Modifier
                                 .requiredWidth(colWidth)
                                 .requiredHeight(canvasHeight)
@@ -151,53 +192,51 @@ fun ScrollingPosterWall(
                                     } else {
                                         -scrollProgress * cycleHeightPx
                                     }
-                                },
-                            verticalArrangement = Arrangement.spacedBy(0.dp)
+                                }
                         ) {
+                            drawRect(color = PosterCellFallbackColor)
+                            val cellPx = size.width
+                            if (cellPx <= 0f || columnPainters.isEmpty()) return@Canvas
+
+                            var rowIndex = 0
                             repeat(totalRepetitions) {
-                                columnCovers.forEach { url ->
-                                    PosterCoverCell(
-                                        imageUrl = url,
-                                        modifier = Modifier.requiredSize(colWidth)
-                                    )
+                                columnPainters.forEach { painter ->
+                                    if (painter != null) {
+                                        val topY = rowIndex * cellPx
+                                        val intrinsic = painter.intrinsicSize
+                                        if (intrinsic.isSpecified && intrinsic.width > 0f && intrinsic.height > 0f) {
+                                            val scale = maxOf(cellPx / intrinsic.width, cellPx / intrinsic.height)
+                                            val drawW = intrinsic.width * scale
+                                            val drawH = intrinsic.height * scale
+                                            val dx = (cellPx - drawW) * 0.5f
+                                            val dy = topY + (cellPx - drawH) * 0.5f
+                                            clipRect(
+                                                left = 0f,
+                                                top = topY,
+                                                right = cellPx,
+                                                bottom = topY + cellPx
+                                            ) {
+                                                translate(left = dx, top = dy) {
+                                                    with(painter) {
+                                                        draw(size = Size(drawW, drawH))
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            translate(left = 0f, top = topY) {
+                                                with(painter) {
+                                                    draw(size = Size(cellPx, cellPx))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    rowIndex++
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-internal fun PosterCoverCell(
-    imageUrl: String?,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val imageRequest = remember(imageUrl) {
-        if (imageUrl.isNullOrBlank()) null
-        else {
-            ImageRequest.Builder(context)
-                .data(imageUrl)
-                // 关闭 crossfade 渐变，避免大量小格并发加载时产生额外 alpha 混合开销
-                .crossfade(false)
-                .build()
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .background(Color(0xFF26262E))
-    ) {
-        if (imageRequest != null) {
-            AsyncImage(
-                model = imageRequest,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
         }
     }
 }

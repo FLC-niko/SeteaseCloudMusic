@@ -1,7 +1,6 @@
 package com.example.seteasecloudmusic.core.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -199,7 +198,9 @@ fun ScanDirectoriesSettingsDialog(
                     fontWeight = FontWeight.Medium,
                     color = colors.accent,
                     modifier = Modifier
-                        .clickable { selectedDirs = PlayerSettingsManager.DEFAULT_SCAN_DIRECTORIES }
+                        .bouncyClickable(pressedScale = BouncyClickableDefaults.CompactPressedScale) {
+                            selectedDirs = PlayerSettingsManager.DEFAULT_SCAN_DIRECTORIES
+                        }
                         .padding(horizontal = 4.dp, vertical = 2.dp)
                 )
             }
@@ -234,7 +235,9 @@ fun ScanDirectoriesSettingsDialog(
                                     fontWeight = FontWeight.Medium,
                                     color = colors.accent,
                                     modifier = Modifier
-                                        .clickable { selectedDirs = selectedDirs.filterNot { it == dir } }
+                                        .bouncyClickable(pressedScale = BouncyClickableDefaults.CompactPressedScale) {
+                                            selectedDirs = selectedDirs.filterNot { it == dir }
+                                        }
                                         .padding(horizontal = 4.dp, vertical = 2.dp)
                                 )
                             }

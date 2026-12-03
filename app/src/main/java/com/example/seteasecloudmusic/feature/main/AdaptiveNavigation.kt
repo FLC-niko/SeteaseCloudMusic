@@ -18,6 +18,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import com.example.seteasecloudmusic.core.ui.adaptive.LocalAdaptiveWindow
+import com.example.seteasecloudmusic.core.ui.components.BouncyClickableDefaults
+import com.example.seteasecloudmusic.core.ui.components.bouncyClickable
 import com.example.seteasecloudmusic.core.player.PlaybackState
 import com.example.seteasecloudmusic.core.player.PlayerStatus
 import com.example.seteasecloudmusic.feature.player.presentation.LocalPlayerArtwork
@@ -371,9 +373,15 @@ internal fun SideMiniPlayer(
         .padding(vertical = 6.dp).onGloballyPositioned { onBounds(it.boundsInRoot()) }.testTag("side_mini_player"),
         horizontalAlignment = Alignment.CenterHorizontally) {
         // 封面槽尺寸 44.dp、圆角 12.dp
-        Box(Modifier.size(44.dp).clip(RoundedRectangle(12.dp))
-            .onGloballyPositioned { onArtworkBounds(it.boundsInRoot()) }
-            .clickable { onOpen(artwork) }.semantics { contentDescription = "打开播放器" }, contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .onGloballyPositioned { onArtworkBounds(it.boundsInRoot()) }
+                .bouncyClickable(pressedScale = BouncyClickableDefaults.CompactPressedScale) { onOpen(artwork) }
+                .clip(RoundedRectangle(12.dp))
+                .semantics { contentDescription = "打开播放器" },
+            contentAlignment = Alignment.Center
+        ) {
             val painter = shared?.takeIf { it.first == normalizeHighResCoverUrl(artwork) }?.second
             if (painter != null) Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else if (!artwork.isNullOrBlank()) AsyncImage(rememberHighResArtworkRequest(artwork), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

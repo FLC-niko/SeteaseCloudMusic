@@ -144,11 +144,11 @@ internal fun AccountFullScreenOverlay(
                 panelOffsetFraction.animateTo(
                     targetValue = 1f,
                     initialVelocity = initialFractionVelocity,
-                    // 抽屉关闭弹簧（无回弹阻尼、刚度 460f）
+                    // 抽屉关闭弹簧（无回弹阻尼、刚度 460f；抽屉隐藏目标已含 24.dp 溢出余量，0.008f 阈值可更早干净卸载浮层）
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
                         stiffness = 460f,
-                        visibilityThreshold = 0.001f
+                        visibilityThreshold = 0.008f
                     )
                 )
                 onDismissed()
@@ -194,11 +194,16 @@ internal fun AccountFullScreenOverlay(
                         }
                     }
                 )
-                .clickable(
-                    enabled = visible,
-                    interactionSource = scrimInteractionSource,
-                    indication = null,
-                    onClick = onDismissRequest
+                .then(
+                    if (visible) {
+                        Modifier.clickable(
+                            interactionSource = scrimInteractionSource,
+                            indication = null,
+                            onClick = onDismissRequest
+                        )
+                    } else {
+                        Modifier
+                    }
                 )
         )
 

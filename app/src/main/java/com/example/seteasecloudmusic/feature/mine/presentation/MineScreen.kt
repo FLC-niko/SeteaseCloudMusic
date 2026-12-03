@@ -5,16 +5,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -110,10 +103,13 @@ import com.example.seteasecloudmusic.core.ui.components.AmbientTopPinkBackground
 import com.example.seteasecloudmusic.core.ui.components.AppPullToRefresh
 import com.example.seteasecloudmusic.core.ui.components.AppleMusicMorphingTopBar
 import com.example.seteasecloudmusic.core.ui.components.AppleMusicTopBarDefaults
+import com.example.seteasecloudmusic.core.ui.components.BouncyClickableDefaults
 import com.example.seteasecloudmusic.core.ui.components.GlassSurface
+import com.example.seteasecloudmusic.core.ui.components.HorizontalSlideOverlayContainer
 import com.example.seteasecloudmusic.core.ui.components.LiquidGlassCircleButton
 import com.example.seteasecloudmusic.core.ui.components.LiquidGlassSegmentedBar
 import com.example.seteasecloudmusic.core.ui.components.UserAvatar
+import com.example.seteasecloudmusic.core.ui.components.bouncyClickable
 import com.example.seteasecloudmusic.core.ui.components.rememberAppleMusicCollapseFraction
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
 import com.example.seteasecloudmusic.feature.mine.domain.model.UserPlaylist
@@ -535,22 +531,11 @@ fun MineScreen(
     }
 
     if (!split) {
-    AnimatedVisibility(
+    HorizontalSlideOverlayContainer(
         visible = uiState.activePlaylistDetail != null,
-        enter = slideInHorizontally(
-            initialOffsetX = { fullWidth -> fullWidth },
-            animationSpec = spring(dampingRatio = 0.92f, stiffness = 260f) // 详情页滑入动画：阻尼比 0.92f，刚度 260f
-        ),
-        exit = if (isForeground) {
-            slideOutHorizontally(
-                targetOffsetX = { fullWidth -> fullWidth },
-                animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f) // 详情页滑出动画：阻尼比 0.92f，刚度 300f（退场略快）
-            )
-        } else {
-            ExitTransition.None
-        },
-        modifier = Modifier.fillMaxSize().zIndex(20f)
-    ) {
+        animateExit = isForeground,
+        modifier = Modifier.zIndex(20f)
+    ) { isTransitioning ->
         val displayDetail = uiState.activePlaylistDetail ?: lastPlaylistDetail.value
         displayDetail?.let { detail ->
             val canReorderTracks = detail.id != LOCAL_PLAYLIST_ID && (
@@ -581,7 +566,8 @@ fun MineScreen(
                     } else {
                         null
                     },
-                    defaultStyle = defaultStyle
+                    defaultStyle = defaultStyle,
+                    isTransitioning = isTransitioning
                 )
             }
         }
@@ -686,7 +672,10 @@ private fun UserProfileCenterpiece(
 ) {
     GlassSurface(
         backdrop = backdrop,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onAccountClick),
+        modifier = Modifier.fillMaxWidth().bouncyClickable(
+            pressedScale = BouncyClickableDefaults.LargeCardPressedScale,
+            onClick = onAccountClick
+        ),
         cornerRadius = 28.dp, // 用户信息卡片圆角
         surfaceAlpha = 0.30f, // 玻璃卡片底色透明度
         interactiveHighlight = true
@@ -894,7 +883,10 @@ private fun LikedSongsHeroCard(
 ) {
     GlassSurface(
         backdrop = backdrop,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().bouncyClickable(
+            pressedScale = BouncyClickableDefaults.LargeCardPressedScale,
+            onClick = onClick
+        ),
         cornerRadius = 26.dp, // 红心歌单卡片圆角
         surfaceAlpha = 0.26f, // 红心歌单卡片玻璃底色透明度
         interactiveHighlight = true
@@ -1125,7 +1117,10 @@ private fun DownloadTasksSection(
                         color = MineAccentRed,
                         fontWeight = FontWeight.Medium
                     ),
-                    modifier = Modifier.clickable(onClick = onClearFinished)
+                    modifier = Modifier.bouncyClickable(
+                        pressedScale = BouncyClickableDefaults.CompactPressedScale,
+                        onClick = onClearFinished
+                    )
                 )
             }
         }
@@ -1192,7 +1187,9 @@ private fun DownloadTasksSection(
                                 fontWeight = FontWeight.Medium,
                                 color = MineAccentRed,
                                 modifier = Modifier
-                                    .clickable { onPause(task.trackId) }
+                                    .bouncyClickable(pressedScale = BouncyClickableDefaults.CompactPressedScale) {
+                                        onPause(task.trackId)
+                                    }
                                     .padding(horizontal = 6.dp, vertical = 4.dp)
                             )
                         }
@@ -1203,7 +1200,9 @@ private fun DownloadTasksSection(
                                 fontWeight = FontWeight.Medium,
                                 color = MineAccentRed,
                                 modifier = Modifier
-                                    .clickable { onResume(task.trackId) }
+                                    .bouncyClickable(pressedScale = BouncyClickableDefaults.CompactPressedScale) {
+                                        onResume(task.trackId)
+                                    }
                                     .padding(horizontal = 6.dp, vertical = 4.dp)
                             )
                             Text(
@@ -1211,7 +1210,9 @@ private fun DownloadTasksSection(
                                 fontSize = 12.5.sp,
                                 color = MineTextSecondary,
                                 modifier = Modifier
-                                    .clickable { onRemove(task.trackId) }
+                                    .bouncyClickable(pressedScale = BouncyClickableDefaults.CompactPressedScale) {
+                                        onRemove(task.trackId)
+                                    }
                                     .padding(horizontal = 6.dp, vertical = 4.dp)
                             )
                         }
@@ -1221,7 +1222,9 @@ private fun DownloadTasksSection(
                                 fontSize = 12.5.sp,
                                 color = MineTextSecondary,
                                 modifier = Modifier
-                                    .clickable { onRemove(task.trackId) }
+                                    .bouncyClickable(pressedScale = BouncyClickableDefaults.CompactPressedScale) {
+                                        onRemove(task.trackId)
+                                    }
                                     .padding(horizontal = 6.dp, vertical = 4.dp)
                             )
                         }

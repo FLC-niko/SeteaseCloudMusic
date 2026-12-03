@@ -5,15 +5,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,6 +52,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.painterResource
 import com.example.seteasecloudmusic.R
 import com.example.seteasecloudmusic.core.ui.components.AppLoadingIndicator
+import com.example.seteasecloudmusic.core.ui.components.BouncyClickableDefaults
+import com.example.seteasecloudmusic.core.ui.components.HorizontalSlideOverlayContainer
+import com.example.seteasecloudmusic.core.ui.components.bouncyClickable
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -809,26 +808,11 @@ fun ArtistDetailScreen(
         }
 
         // 热门歌曲 / 专辑 / 艺人爱听 统一以歌单详情页形式滑入打开
-        AnimatedVisibility(
+        HorizontalSlideOverlayContainer(
             visible = uiState.activePlaylistDetail != null,
-            enter = slideInHorizontally(
-                initialOffsetX = { fullWidth -> fullWidth },
-                // 滑入弹簧：高阻尼低回弹（0.92），中等刚度（260）
-                animationSpec = spring(dampingRatio = 0.92f, stiffness = 260f)
-            ),
-            exit = if (backHandlerEnabled) {
-                slideOutHorizontally(
-                    targetOffsetX = { fullWidth -> fullWidth },
-                    // 滑出弹簧：刚度略高于滑入（300），收尾更利落
-                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f)
-                )
-            } else {
-                ExitTransition.None
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(30f)
-        ) {
+            animateExit = backHandlerEnabled,
+            modifier = Modifier.zIndex(30f)
+        ) { isTransitioning ->
             val displayDetail = uiState.activePlaylistDetail ?: lastPlaylistDetail.value
             val displayIsAlbum = if (uiState.activePlaylistDetail != null) {
                 uiState.isPlaylistDetailAlbum
@@ -855,7 +839,8 @@ fun ArtistDetailScreen(
                         listState = playlistDetailListState,
                         filterByCurrentUserLikes = false,
                         defaultStyle = PlaylistDetailStyle.APPLE_MUSIC,
-                        isAlbum = displayIsAlbum
+                        isAlbum = displayIsAlbum,
+                        isTransitioning = isTransitioning
                     )
                 }
             }
@@ -1263,9 +1248,8 @@ private fun AlbumCard(
     onClick: () -> Unit
 ) {
     Column(
-        modifier = modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
+        modifier = modifier.bouncyClickable(
+            pressedScale = BouncyClickableDefaults.CardPressedScale,
             onClick = onClick
         )
     ) {
@@ -1357,11 +1341,9 @@ private fun ArtistFavoritesSection(
             Column(
                 modifier = Modifier
                     .width(ArtistHorizontalCardWidth)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { onPlaylistClick(playlist) }
-                    )
+                    .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
+                        onPlaylistClick(playlist)
+                    }
             ) {
                 Box(
                     modifier = Modifier
@@ -1444,11 +1426,13 @@ private fun SimilarArtistsCardSection(
             Column(
                 modifier = Modifier
                     .width(142.dp)
+                    .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
+                        onArtistClick(artist)
+                    }
                     // 相似艺人卡片超椭圆圆角（18dp）
                     .squircleClip(18.dp)
                     .background(ArtistCardSurface)
                     .squircleBorder(0.5.dp, ArtistCardBorder, 18.dp)
-                    .clickable { onArtistClick(artist) }
                     .padding(horizontal = 12.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {

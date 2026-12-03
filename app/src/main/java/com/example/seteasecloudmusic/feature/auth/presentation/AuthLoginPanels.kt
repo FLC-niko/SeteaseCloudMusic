@@ -5,7 +5,6 @@ import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.seteasecloudmusic.R
 import com.example.seteasecloudmusic.core.ui.components.AppLoadingIndicator
+import com.example.seteasecloudmusic.core.ui.components.BouncyClickableDefaults
 import com.example.seteasecloudmusic.core.ui.components.UserAvatar
+import com.example.seteasecloudmusic.core.ui.components.bouncyClickable
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -310,6 +311,15 @@ internal fun QrPanel(
                 Box(
                     modifier = Modifier
                         .size(190.dp) // 二维码卡片外框尺寸
+                        .then(
+                            if (isErrorState) {
+                                Modifier.bouncyClickable(
+                                    pressedScale = BouncyClickableDefaults.LargeCardPressedScale
+                                ) { onRefresh() }
+                            } else {
+                                Modifier
+                            }
+                        )
                         .background(
                             if (imageBitmap != null) Color.White else colors.surfaceVariant,
                             RoundedCornerShape(20.dp)
@@ -318,8 +328,7 @@ internal fun QrPanel(
                             1.dp,
                             colors.divider,
                             RoundedCornerShape(20.dp)
-                        )
-                        .then(if (isErrorState) Modifier.clickable { onRefresh() } else Modifier),
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     when {

@@ -251,6 +251,7 @@ fun PlaylistHeroDynamicPosterWallSection(
     showControls: Boolean = true,
     artworkHeight: Dp? = null,
     isAnimating: Boolean = true,
+    isTransitioning: Boolean = false,
     titleAlphaProvider: () -> Float = { 1f },
     onTitlePositioned: ((LayoutCoordinates) -> Unit)? = null,
     onTitleLineCount: ((Int) -> Unit)? = null
@@ -296,13 +297,15 @@ fun PlaylistHeroDynamicPosterWallSection(
                     isAnimating = isAnimating,
                     modifier = Modifier
                         .fillMaxSize()
-                        .layerBackdrop(wallBackdrop)
+                        .then(if (!isTransitioning) Modifier.layerBackdrop(wallBackdrop) else Modifier)
                 )
 
-                BottomBackdropBlurOverlay(
-                    backdrop = wallBackdrop,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
+                if (!isTransitioning) {
+                    BottomBackdropBlurOverlay(
+                        backdrop = wallBackdrop,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
                 TopProtectionScrim(topInset = topInset)
             }
 
@@ -347,6 +350,7 @@ fun PlaylistHeroFullCoverSection(
     isDark: Boolean = true,
     showControls: Boolean = true,
     artworkHeight: Dp? = null,
+    isTransitioning: Boolean = false,
     titleAlphaProvider: () -> Float = { 1f },
     onTitlePositioned: ((LayoutCoordinates) -> Unit)? = null,
     onTitleLineCount: ((Int) -> Unit)? = null
@@ -391,7 +395,7 @@ fun PlaylistHeroFullCoverSection(
                         contentScale = ContentScale.Crop
                     )
 
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (!isTransitioning && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         AsyncImage(
                             model = modelUrl,
                             contentDescription = null,

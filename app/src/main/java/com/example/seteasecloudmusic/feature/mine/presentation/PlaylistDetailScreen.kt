@@ -68,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -162,7 +163,8 @@ fun PlaylistDetailScreen(
     onDeleteTracks: ((Set<Long>) -> Unit)? = null,
     filterByCurrentUserLikes: Boolean = true,
     defaultStyle: PlaylistDetailStyle = PlaylistDetailStyle.APPLE_MUSIC,
-    isAlbum: Boolean = false
+    isAlbum: Boolean = false,
+    isTransitioning: Boolean = false
 ) {
     val bottom = LocalContentBottomPadding.current
     val window = LocalAdaptiveWindow.current
@@ -427,18 +429,18 @@ fun PlaylistDetailScreen(
         }
 
         val cornerShape = remember(deviceCorners, isCardMode, isPredictiveGestureActive) {
-            if (isCardMode) {
+            if (isCardMode && isPredictiveGestureActive) {
                 if (deviceCorners.hasRoundedCorners) {
                     deviceCorners.toShape()
-                } else if (isPredictiveGestureActive) {
-                    RoundedCornerShape(24.dp) // 无硬件圆角设备在拖动返回时的临时卡片圆角
                 } else {
-                    RoundedCornerShape(0.dp)
+                    RoundedCornerShape(24.dp) // 无硬件圆角设备在拖动返回时的临时卡片圆角
                 }
-            } else RoundedCornerShape(0.dp)
+            } else {
+                RectangleShape
+            }
         }
 
-        // 不透明纯色页面底座，配合硬件圆角裁剪与预测性返回时的右滑投影
+        // 不透明纯色页面底座；仅在预测性返回手势拖动期间挂载圆角裁剪与投影，避免滑入阶段触发全屏离屏阴影开销
         Surface(
             modifier = Modifier
                 .fillMaxSize()
@@ -447,15 +449,17 @@ fun PlaylistDetailScreen(
                     translationX = predictiveTranslationX.value
                 }
                 .then(
-                    if (isCardMode && (deviceCorners.hasRoundedCorners || isPredictiveGestureActive)) {
+                    if (isCardMode && isPredictiveGestureActive) {
                         Modifier
                             .shadow(
-                                elevation = if (isPredictiveGestureActive) 24.dp else 20.dp, // 卡片投影高度（拖动返回时略微抬升）
+                                elevation = 24.dp,
                                 shape = cornerShape,
                                 clip = false
                             )
                             .clip(cornerShape)
-                    } else Modifier
+                    } else {
+                        Modifier
+                    }
                 ),
             shape = cornerShape,
             color = solidBackgroundColor
@@ -801,7 +805,8 @@ fun PlaylistDetailScreen(
                     onDownloadSelected = handleDownloadSelected,
                     onDeleteSelected = handleDeleteSelected,
                     isLoading = isLoading,
-                    lazyListState = listState
+                    lazyListState = listState,
+                    isTransitioning = isTransitioning
                 )
             }
 

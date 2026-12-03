@@ -120,7 +120,8 @@ internal fun CompactPlaylistDetailScreen(
     onDeleteSelected: () -> Unit,
     modifier: Modifier = Modifier,
     isLoading: Boolean = false,
-    lazyListState: androidx.compose.foundation.lazy.LazyListState
+    lazyListState: androidx.compose.foundation.lazy.LazyListState,
+    isTransitioning: Boolean = false
 ) {
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -217,7 +218,8 @@ internal fun CompactPlaylistDetailScreen(
                     onPlayAll = onPlayAll,
                     topInset = if (isEdgeToEdgeHero) statusBarHeight else 0.dp,
                     isDark = isDark,
-                    isHeroAnimating = isHeroInViewport,
+                    isHeroAnimating = isHeroInViewport && !isTransitioning,
+                    isTransitioning = isTransitioning,
                     titleAlphaProvider = {
                         val currentY = heroTitleCenterY
                         val startY = dockCenterY + morphBandPx
@@ -628,6 +630,7 @@ internal fun RenderPlaylistHero(
     mediaOnly: Boolean = false,
     artworkHeight: androidx.compose.ui.unit.Dp? = null,
     isHeroAnimating: Boolean = true,
+    isTransitioning: Boolean = false,
     titleAlphaProvider: () -> Float = { 1f },
     onHeroTitleMetricsChanged: ((centerOffsetFromTopPx: Float) -> Unit)? = null,
     onTitleLineCount: ((Int) -> Unit)? = null
@@ -702,6 +705,7 @@ internal fun RenderPlaylistHero(
                     showControls = !mediaOnly,
                     artworkHeight = artworkHeight,
                     isAnimating = isHeroAnimating,
+                    isTransitioning = isTransitioning,
                     titleAlphaProvider = titleAlphaProvider,
                     onTitlePositioned = onTitlePositioned,
                     onTitleLineCount = onTitleLineCount
@@ -716,6 +720,7 @@ internal fun RenderPlaylistHero(
                     topInset = topInset,
                     showControls = !mediaOnly,
                     artworkHeight = artworkHeight,
+                    isTransitioning = isTransitioning,
                     titleAlphaProvider = titleAlphaProvider,
                     onTitlePositioned = onTitlePositioned,
                     onTitleLineCount = onTitleLineCount

@@ -1,13 +1,5 @@
 package com.example.seteasecloudmusic.feature.search.presentation
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,9 +30,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.seteasecloudmusic.core.ui.adaptive.AdaptiveAlertDialog
 import com.example.seteasecloudmusic.core.ui.components.AppLoadingIndicator
+import com.example.seteasecloudmusic.core.ui.components.BouncyClickableDefaults
+import com.example.seteasecloudmusic.core.ui.components.HorizontalSlideOverlayContainer
+import com.example.seteasecloudmusic.core.ui.components.bouncyClickable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -469,26 +463,11 @@ fun SearchScreenContent(
                 )
             }
         } else {
-            AnimatedVisibility(
+            HorizontalSlideOverlayContainer(
                 visible = uiState.activePlaylistDetail != null,
-                enter = slideInHorizontally(
-                    initialOffsetX = { fullWidth -> fullWidth },
-                    // 详情页滑入弹簧：dampingRatio=0.92f（接近临界阻尼，几乎无回弹），stiffness=260f（中速偏稳）
-                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 260f)
-                ),
-                exit = if (isForeground) {
-                    slideOutHorizontally(
-                        targetOffsetX = { fullWidth -> fullWidth },
-                        // 详情页滑出弹簧：stiffness=300f 略高于入场以加快退出响应
-                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f)
-                    )
-                } else {
-                    ExitTransition.None
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(20f)
-            ) {
+                animateExit = isForeground,
+                modifier = Modifier.zIndex(20f)
+            ) { isTransitioning ->
                 val displayDetail = uiState.activePlaylistDetail ?: lastPlaylistDetail.value
                 val displayIsAlbum = if (uiState.activePlaylistDetail != null) {
                     uiState.isActiveDetailAlbum
@@ -511,7 +490,8 @@ fun SearchScreenContent(
                             listState = detailListState,
                             filterByCurrentUserLikes = false,
                             defaultStyle = PlaylistDetailStyle.APPLE_MUSIC,
-                            isAlbum = displayIsAlbum
+                            isAlbum = displayIsAlbum,
+                            isTransitioning = isTransitioning
                         )
                     }
                 }
@@ -726,7 +706,15 @@ private fun SearchArtworkCard(
         is SearchRowItem.Song -> { image = item.track.coverUrl; title = item.track.title; subtitle = item.track.artists.joinToString(" / ") { it.name }; action = { onTrack(item.track) } }
         is SearchRowItem.Suggestion -> { image = null; title = item.keyword; subtitle = "搜索建议"; action = { onQuery(title) } }
     }
-    Column(Modifier.fillMaxWidth().clickable(onClick = action).padding(4.dp)) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .bouncyClickable(
+                pressedScale = BouncyClickableDefaults.CardPressedScale,
+                onClick = action
+            )
+            .padding(4.dp)
+    ) {
         // 1:1 封面容器：艺人使用圆形裁剪，其余使用 20.dp 超椭圆圆角
         Box(Modifier.fillMaxWidth().aspectRatio(1f).then(if (item is SearchRowItem.Artist) Modifier.clip(CircleShape) else Modifier.squircleClip(20.dp)).background(AppTheme.colors.placeholder), contentAlignment = Alignment.Center) {
             Icon(
@@ -1167,7 +1155,9 @@ private fun SearchHistorySection(
                 tint = SecondaryText,
                 modifier = Modifier
                     .size(19.dp)
-                    .clickable { showClearDialog = true }
+                    .bouncyClickable(pressedScale = BouncyClickableDefaults.CompactPressedScale) {
+                        showClearDialog = true
+                    }
             )
         }
 
@@ -1183,12 +1173,9 @@ private fun SearchHistorySection(
                 Surface(
                     color = AppTheme.colors.surfaceVariant,
                     shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onHistoryClick(keyword) }
+                    modifier = Modifier.bouncyClickable(
+                        pressedScale = BouncyClickableDefaults.CardPressedScale
+                    ) { onHistoryClick(keyword) }
                 ) {
                     Text(
                         text = keyword,

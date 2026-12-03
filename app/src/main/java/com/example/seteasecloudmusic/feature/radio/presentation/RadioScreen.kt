@@ -1,15 +1,8 @@
 package com.example.seteasecloudmusic.feature.radio.presentation
 
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +35,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.seteasecloudmusic.core.ui.components.AppLoadingIndicator
 import com.example.seteasecloudmusic.core.ui.components.AppPullToRefresh
+import com.example.seteasecloudmusic.core.ui.components.BouncyClickableDefaults
+import com.example.seteasecloudmusic.core.ui.components.bouncyClickable
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -89,6 +84,7 @@ import com.example.seteasecloudmusic.core.model.Track
 import com.example.seteasecloudmusic.core.ui.components.AmbientTopPinkBackground
 import com.example.seteasecloudmusic.core.ui.components.AppleMusicMorphingTopBar
 import com.example.seteasecloudmusic.core.ui.components.AppleMusicTopBarDefaults
+import com.example.seteasecloudmusic.core.ui.components.HorizontalSlideOverlayContainer
 import com.example.seteasecloudmusic.core.ui.components.RoamStaggeredCoverStack
 import com.example.seteasecloudmusic.core.ui.components.UserAvatarButton
 import com.example.seteasecloudmusic.core.ui.components.deriveDarkHueFromId
@@ -322,7 +318,9 @@ internal fun RadioScreenContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 8.dp)
-                            .clickable { onRetryClick() }
+                            .bouncyClickable(pressedScale = BouncyClickableDefaults.LargeCardPressedScale) {
+                                onRetryClick()
+                            }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -501,24 +499,11 @@ internal fun RadioScreenContent(
 
         // 内嵌歌单详情浮层（仅非分栏模式使用全屏侧滑）
         if (!split) {
-        AnimatedVisibility(
+        HorizontalSlideOverlayContainer(
             visible = uiState.activePlaylistDetail != null,
-            enter = slideInHorizontally(
-                initialOffsetX = { fullWidth -> fullWidth },
-                animationSpec = spring(dampingRatio = 0.92f, stiffness = 260f) // 阻尼比 0.92 抑制回弹，刚度 260 控制展开速度
-            ),
-            exit = if (isForeground) {
-                slideOutHorizontally(
-                    targetOffsetX = { fullWidth -> fullWidth },
-                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 300f) // 阻尼比 0.92，刚度 300 略快于展开
-                )
-            } else {
-                ExitTransition.None
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(20f)
-        ) {
+            animateExit = isForeground,
+            modifier = Modifier.zIndex(20f)
+        ) { isTransitioning ->
             val displayDetail = uiState.activePlaylistDetail ?: lastPlaylistDetail.value
             displayDetail?.let { detail ->
                 androidx.compose.runtime.key(playlistOpenCounter.intValue) {
@@ -531,7 +516,8 @@ internal fun RadioScreenContent(
                         onPlayTrack = { track -> onPlayTrackInPlaylist(track, detail.tracks) },
                         onPlayAll = { onPlayAllTracks(detail.tracks) },
                         onShufflePlay = { onPlayAllTracks(detail.tracks.shuffled()) },
-                        defaultStyle = PlaylistDetailStyle.FULL_COVER
+                        defaultStyle = PlaylistDetailStyle.FULL_COVER,
+                        isTransitioning = isTransitioning
                     )
                 }
             }
@@ -614,7 +600,16 @@ private fun RadioQuickPlayButton(
     Box(
         modifier = modifier
             .size(34.dp)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(
+                if (onClick != null) {
+                    Modifier.bouncyClickable(
+                        pressedScale = BouncyClickableDefaults.CompactPressedScale,
+                        onClick = onClick
+                    )
+                } else {
+                    Modifier
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -667,7 +662,9 @@ private fun ToplistSection(
                 Column(
                     modifier = Modifier
                         .width(RadioHorizontalCardWidth)
-                        .clickable { onOpenDetail(item) }
+                        .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
+                            onOpenDetail(item)
+                        }
                 ) {
                     Box(
                         modifier = Modifier
@@ -1016,7 +1013,9 @@ private fun RadarSection(
                 Column(
                     modifier = Modifier
                         .width(RadioHorizontalCardWidth)
-                        .clickable { onOpenDetail(item) }
+                        .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
+                            onOpenDetail(item)
+                        }
                 ) {
                     Box(
                         modifier = Modifier
@@ -1122,10 +1121,10 @@ private fun RoamCardItem(
     Box(
         modifier = Modifier
             .size(width = RadioHorizontalCardWidth, height = 204.dp)
+            .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) { onClick() }
             .squircleClip(RadioCoverCornerRadius)
             .drawBehind { drawRect(animatedBgState.value) }
             .squircleBorder(0.5.dp, RadioCoverBorder, RadioCoverCornerRadius)
-            .clickable { onClick() }
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -1220,7 +1219,9 @@ private fun RecommendedSingersSection(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .width(80.dp) // 歌手卡片容器宽（dp）
-                        .clickable { onSingerClick(artist) }
+                        .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
+                            onSingerClick(artist)
+                        }
                 ) {
                     AsyncImage(
                         model = artist.avatarUrl?.toCoverThumbnailUrl(200),
@@ -1267,7 +1268,9 @@ private fun RecommendedPlaylistsSection(
                 Column(
                     modifier = Modifier
                         .width(RadioHorizontalCardWidth)
-                        .clickable { onOpenDetail(item) }
+                        .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
+                            onOpenDetail(item)
+                        }
                 ) {
                     Box(
                         modifier = Modifier
@@ -1354,7 +1357,9 @@ private fun ArtistHotSection(
                 Column(
                     modifier = Modifier
                         .width(RadioHorizontalCardWidth)
-                        .clickable { onItemClick(item) }
+                        .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
+                            onItemClick(item)
+                        }
                 ) {
                     Box(
                         modifier = Modifier
@@ -1429,7 +1434,10 @@ private fun OverlayLabeledCoverCard(
     Column(
         modifier = Modifier
             .width(RadioHorizontalCardWidth)
-            .clickable(onClick = onOpenDetail)
+            .bouncyClickable(
+                pressedScale = BouncyClickableDefaults.CardPressedScale,
+                onClick = onOpenDetail
+            )
     ) {
         Box(
             modifier = Modifier
@@ -1622,10 +1630,10 @@ private fun FollowedArtistCardItem(
     Box(
         modifier = Modifier
             .size(width = 296.dp, height = 112.dp)
+            .bouncyClickable(pressedScale = BouncyClickableDefaults.LargeCardPressedScale) { onClick() }
             .squircleClip(RadioCoverCornerRadius)
             .drawBehind { drawRect(animatedBgState.value) }
             .squircleBorder(0.5.dp, RadioCoverBorder, RadioCoverCornerRadius)
-            .clickable { onClick() }
             .padding(12.dp)
     ) {
         Row(
