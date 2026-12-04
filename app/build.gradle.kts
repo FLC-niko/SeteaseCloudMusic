@@ -22,8 +22,8 @@ android {
         applicationId = "com.setease.cloudmusic"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-beta.1"
+        versionCode = 2
+        versionName = "0.1.0-beta.2"
         buildConfigField("String", "BASE_URL", "\"http://57.158.26.135:3000/\"")
         buildConfigField("String", "BACKUP_BASE_URL", "\"http://104.214.177.182:3000/\"")
 
