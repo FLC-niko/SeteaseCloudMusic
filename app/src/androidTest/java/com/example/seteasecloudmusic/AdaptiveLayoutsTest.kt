@@ -238,26 +238,20 @@ class AdaptiveLayoutsTest {
                 val lyricsState = SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "歌词")
                 compose.onNodeWithTag(if (info.useExpandedPlayer) "player_two_column" else "player_stacked").assert(lyricsState)
                 if (info.useExpandedPlayer) {
+                    assertAwayFromFold("player_track_caption")
                     assertAwayFromFold("player_controls")
                     val bar = compose.onNodeWithTag("player_controls").fetchSemanticsNode().boundsInWindow
                     val density = compose.activity.resources.displayMetrics.density
-                    listOf("上一首", "播放", "下一首", "音频输出", "歌词", "更多播放操作").forEach { action ->
+                    listOf("歌词", "切换播放模式", "待播清单").forEach { action ->
                         val button = compose.onNodeWithContentDescription(action).assertIsDisplayed().fetchSemanticsNode().boundsInWindow
-                        assertTrue("$action must remain fully visible in the lyrics bar", button.height >= 43f * density &&
+                        assertTrue("$action must remain fully visible in the lyrics toolbar", button.height >= 41f * density &&
                             button.left >= bar.left - 1f && button.right <= bar.right + 1f && button.bottom <= bar.bottom + 1f)
                     }
-                    compose.onNodeWithContentDescription("更多播放操作").performClick()
-                    compose.onNodeWithText("播放模式").assertExists()
+                    compose.onNodeWithContentDescription("更多操作").assertIsDisplayed().performClick()
+                    compose.onNodeWithText("下一首播放").assertExists()
                     assertAwayFromFold("adaptive_modal_surface")
                     capture("$label-native-more")
                     androidx.test.espresso.Espresso.pressBack()
-                    if (compose.onAllNodesWithContentDescription("音量").fetchSemanticsNodes().isNotEmpty()) {
-                        compose.onNodeWithContentDescription("音量").performClick()
-                        compose.onNodeWithText("音量").assertExists()
-                        assertAwayFromFold("adaptive_modal_surface")
-                        capture("$label-native-volume")
-                        androidx.test.espresso.Espresso.pressBack()
-                    }
                 }
                 androidx.test.espresso.Espresso.pressBack()
             }

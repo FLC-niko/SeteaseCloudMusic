@@ -337,7 +337,7 @@ fun AppleMusicProgressSlider(
             )
 
             if (hasTrack) {
-                val badgeTint = Color.White.copy(alpha = 0.52f)
+                val badgeTint = Color.White.copy(alpha = 0.72f)
                 val badgeLabel = if (isLocalTrack) "本地" else currentAudioQuality.playerBadgeText
                 Box(
                     modifier = Modifier
@@ -352,20 +352,21 @@ fun AppleMusicProgressSlider(
                                 Modifier
                             }
                         )
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color.White.copy(alpha = 0.14f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             enabled = !isLocalTrack,
                             onClick = onAudioQualityClick
                         )
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = badgeLabel,
                         color = badgeTint,
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = (-0.1).sp,
                         maxLines = 1
@@ -454,7 +455,8 @@ fun AppleMusicMainTransportButtons(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    rowHeight: Dp = 68.dp
 ) {
     var previousClickCount by remember { mutableIntStateOf(0) }
     var nextClickCount by remember { mutableIntStateOf(0) }
@@ -462,7 +464,7 @@ fun AppleMusicMainTransportButtons(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(68.dp),
+            .height(rowHeight),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -958,12 +960,13 @@ fun AppleMusicBottomToolbar(
     onToggleLyrics: () -> Unit,
     onTogglePlaybackMode: () -> Unit = {},
     onQueueClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    horizontalPadding: Dp = 24.dp
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = horizontalPadding),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {

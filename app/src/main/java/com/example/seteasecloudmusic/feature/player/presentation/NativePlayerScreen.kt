@@ -292,21 +292,64 @@ internal fun NativePlayerContent(
                     onClose = onClose,
                     artworkAlpha = artworkAlpha,
                     onArtworkBoundsChanged = onArtworkBoundsChanged,
-                    onPlayPause = onPlayPause,
-                    onNext = onNext,
-                    onPrevious = onPrevious,
-                    onSeek = onSeek,
-                    onQuality = { if (hasTrack) showQualitySheet = true },
-                    onQueue = { showQueueSheet = true },
+                    onPlayPause = {
+                        notifyUserActivity()
+                        onPlayPause()
+                    },
+                    onNext = {
+                        notifyUserActivity()
+                        onNext()
+                    },
+                    onPrevious = {
+                        notifyUserActivity()
+                        onPrevious()
+                    },
+                    onSeek = { posMs ->
+                        notifyUserActivity()
+                        onSeek(posMs)
+                    },
+                    onQuality = {
+                        notifyUserActivity()
+                        if (hasTrack && !isLocalTrack) showQualitySheet = true
+                    },
+                    onQueue = {
+                        notifyUserActivity()
+                        showQueueSheet = true
+                    },
                     isLyricsLoading = isLyricsLoading,
                     likedTrackIds = likedTrackIds,
-                    onToggleStar = onToggleStar,
-                    onToggleMode = onToggleMode,
+                    onToggleStar = { trackId ->
+                        notifyUserActivity()
+                        onToggleStar(trackId)
+                    },
+                    onToggleMode = {
+                        notifyUserActivity()
+                        onToggleMode()
+                    },
                     modifier = Modifier.fillMaxSize(),
                     isLyricsPage = currentPage == NativePlayerPage.LYRIC,
-                    onToggleLyrics = { currentPage = if (currentPage == NativePlayerPage.LYRIC) NativePlayerPage.ALBUM else NativePlayerPage.LYRIC },
-                    onMore = { showMoreSheet = true },
-                    onQualityBadgeBoundsChanged = { qualityBadgeBoundsInRoot = it }
+                    onToggleLyrics = {
+                        notifyUserActivity()
+                        currentPage = if (currentPage == NativePlayerPage.LYRIC) NativePlayerPage.ALBUM else NativePlayerPage.LYRIC
+                    },
+                    onMore = {
+                        notifyUserActivity()
+                        showMoreSheet = true
+                    },
+                    onQualityBadgeBoundsChanged = { qualityBadgeBoundsInRoot = it },
+                    lyricsControlsVisible = lyricsControlsVisible,
+                    onToggleLyricsControls = {
+                        interactionTick++
+                        lyricsControlsVisible = !lyricsControlsVisible
+                    },
+                    onUserActivity = notifyUserActivity,
+                    contentAlpha = contentAlpha,
+                    onArtworkCornerRadiusChanged = onArtworkCornerRadiusChanged,
+                    onArtworkShadowChanged = onArtworkShadowChanged,
+                    onArtworkTrackTopChanged = onArtworkTrackTopChanged,
+                    onGrabberDragStart = onGrabberDragStart,
+                    onGrabberDragDelta = onGrabberDragDelta,
+                    onGrabberDragEnd = onGrabberDragEnd
                 )
             } else {
 
@@ -432,9 +475,9 @@ internal fun NativePlayerContent(
             )
         }
 
-        // 向外层双向共享封面容器报告终点几何信息（暂停态大封面缩放为 0.78x）
+        // 向外层双向共享封面容器报告终点几何信息（暂停态大封面缩放为 0.87x）
         val settledTargetProgress = if (currentPage == NativePlayerPage.LYRIC) 1f else 0f
-        val settledTargetScale = if (isPlaying) 1f else 0.78f
+        val settledTargetScale = if (isPlaying) 1f else AppleMusicPausedArtworkScale
         val settledTargetFrame = appleMusicArtworkFrame(
             normalBounds = normalBounds,
             headerBounds = headerBounds,

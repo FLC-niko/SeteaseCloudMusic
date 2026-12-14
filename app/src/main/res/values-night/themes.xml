@@ -3,6 +3,7 @@
     <style name="Base.Theme.SeteaseCloudMusic" parent="android:Theme.Material.NoActionBar">
         <!-- Customize your dark theme here. -->
         <item name="android:windowBackground">@color/black</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
         <!-- <item name="colorPrimary">@color/my_dark_primary</item> -->
     </style>
 </resources>

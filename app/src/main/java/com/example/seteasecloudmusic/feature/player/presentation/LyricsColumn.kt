@@ -77,6 +77,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.seteasecloudmusic.core.common.runCatchingCancellable
@@ -437,7 +438,11 @@ fun LyricsColumn(
     controlsVisible: Boolean = true,
     onToggleControls: (() -> Unit)? = null,
     onUserActivity: (() -> Unit)? = null,
-    entryTranslationY: () -> Float = { 0f }
+    entryTranslationY: () -> Float = { 0f },
+    anchorTopDp: Dp = 58.dp,
+    topPaddingDp: Dp = 62.dp,
+    topFadeDp: Dp = 54.dp,
+    mainFontSizeSp: Float = 30f
 ) {
     val smoothTimeState = rememberSmoothPlaybackTimeState(
         positionMs = currentTimeMs,
@@ -494,10 +499,10 @@ fun LyricsColumn(
             )
         }
         // 主歌词与背景和声歌词排版样式
-        val mainStyle = remember {
+        val mainStyle = remember(mainFontSizeSp) {
             TextStyle(
-                fontSize = 30.sp,
-                lineHeight = 40.sp,
+                fontSize = mainFontSizeSp.sp,
+                lineHeight = ((mainFontSizeSp * 40f / 30f).roundToInt()).sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-0.4).sp,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -515,8 +520,8 @@ fun LyricsColumn(
             )
         }
 
-        // 当前高亮行锚定在视口顶部下方 58dp 处
-        val anchorOffsetPx = with(density) { 58.dp.roundToPx() }
+        // 当前高亮行锚定在视口顶部下方指定距离处
+        val anchorOffsetPx = with(density) { anchorTopDp.roundToPx() }
         val initialIndex = remember { activeItemIndex.coerceAtLeast(0) }
         val listState = rememberLazyListState(
             initialFirstVisibleItemIndex = initialIndex,
@@ -618,12 +623,12 @@ fun LyricsColumn(
         }
 
         // 顶部留白与底部 60% 视口留白（确保末尾歌词可滚至顶部锚点）
-        val topPadding = 62.dp
+        val topPadding = topPaddingDp
         val bottomPadding = with(density) { (maxHeight.toPx() * 0.60f).toDp() }
         val contentWidthPx = with(density) { (maxWidth - 58.dp).coerceAtLeast(1.dp).roundToPx() }
 
         // 上下边缘 DstIn 渐隐遮罩高度（控制栏显示时底部渐隐区略高）
-        val topFadePx = with(density) { 54.dp.toPx() }
+        val topFadePx = with(density) { topFadeDp.toPx() }
         val bottomFadePx = with(density) { (if (controlsVisible) 66.dp else 56.dp).toPx() }
 
         Box(

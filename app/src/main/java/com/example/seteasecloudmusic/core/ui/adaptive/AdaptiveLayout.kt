@@ -86,7 +86,7 @@ fun ProvideAdaptiveWindow(activity: Activity, content: @Composable () -> Unit) {
     val fold = features.filterIsInstance<FoldingFeature>().firstOrNull {
         it.isSeparating || it.occlusionType == FoldingFeature.OcclusionType.FULL
     }
-    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val metrics = WindowMetricsCalculator.getOrCreate()
         val currentBounds = metrics.computeCurrentWindowMetrics(activity).bounds
         val maximumBounds = metrics.computeMaximumWindowMetrics(activity).bounds

@@ -530,6 +530,7 @@ fun AppNavigation(
     }
 
     // 根层叠容器：自下而上依次为页面内容、迷你播放条、导航栏、播放页与各类浮层
+    val horizontalSafeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
     CompositionLocalProvider(
         LocalGlassBackdrop provides backdrop,
         LocalContentBottomPadding provides (if (useRail) 112.dp else 150.dp), // 页面底部安全留白（需覆盖底栏与迷你播放条）
@@ -542,6 +543,7 @@ fun AppNavigation(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(colors.background)
                 // 全屏播放页完全不透明覆盖时跳过底层页面树与毛玻璃取景层绘制，节省 GPU/RenderThread 开销
                 .drawWithContent { if (!isPlayerOpaque) drawContent() }
                 // 监听列表滚动驱动底栏与迷你播放器变动
@@ -553,7 +555,13 @@ fun AppNavigation(
                 ExpandedChromeBackground(atStart = window.sideControlsAtStart)
                 ExpandedPlaylistChromeBackground(selectedIndexState, homeViewModel, radioViewModel, mineViewModel, searchViewModel)
             }
-            Box(Modifier.fillMaxSize().padding(start = railStartPadding, end = railEndPadding).testTag("chrome_content")) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(horizontalSafeInsets)
+                    .padding(start = railStartPadding, end = railEndPadding)
+                    .testTag("chrome_content")
+            ) {
             AppPageContent(
                 selectedIndex = selectedIndexState,
                 isHostForeground = !isPlayerOpaque && !showAccountSheet,
@@ -597,7 +605,8 @@ fun AppNavigation(
             }
         }
         if (useRail && isSearchExpanded && selectedArtist?.pageIndex != SEARCH_PAGE_INDEX && albumOverlayState?.pageIndex != SEARCH_PAGE_INDEX && !hasSearchPlaylistDetail) {
-            Box(Modifier.fillMaxWidth().padding(start = railStartPadding + 20.dp, end = railEndPadding + 20.dp)
+            Box(Modifier.fillMaxWidth().windowInsetsPadding(horizontalSafeInsets)
+                .padding(start = railStartPadding + 20.dp, end = railEndPadding + 20.dp)
                 .statusBarsPadding().padding(top = 68.dp), contentAlignment = Alignment.TopCenter) {
                 // 宽屏模式搜索页悬浮输入栏（最大宽度 680.dp、高度 54.dp、胶囊圆角 27.dp）
                 LiquidGlassPanel(Modifier.widthIn(max = 680.dp).fillMaxWidth().height(54.dp), cornerRadius = 27.dp) {
@@ -634,6 +643,7 @@ fun AppNavigation(
                 .zIndex(2f)
                 .drawWithContent { if (!isPlayerOpaque) drawContent() }
                 .windowInsetsPadding(WindowInsets.navigationBars)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 // 底栏上下边距（底部预留 6.dp 悬浮感并叠加键盘偏移）
                 .padding(top = 16.dp, bottom = 6.dp + animatedImeOffset)
                 .horizontalChromeFrame(horizontalPadding)
@@ -1069,6 +1079,7 @@ fun AppNavigation(
                     .zIndex(1f)
                     .drawWithContent { if (!isPlayerOpaque) drawContent() }
                     .windowInsetsPadding(WindowInsets.navigationBars)
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                     .padding(
                         start = railStartPadding,
                         end = railEndPadding,

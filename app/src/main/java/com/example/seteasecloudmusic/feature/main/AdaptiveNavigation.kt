@@ -125,8 +125,11 @@ internal fun MusicNavigationRail(
     val tabsBackdrop = rememberLayerBackdrop()
     val combinedTabBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
     val railAlphaProvider: () -> Float = { if (selectedIndex == 3) 0f else 1f }
+    val railHorizontalEdge = if (window.sideControlsAtStart) WindowInsetsSides.Start else WindowInsetsSides.End
+    val railInsets = WindowInsets.systemBars.only(WindowInsetsSides.Vertical)
+        .union(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(railHorizontalEdge))
     BoxWithConstraints(modifier.width(window.sideControlWidth).fillMaxHeight()
-        .systemBarsPadding().imePadding().padding(vertical = 8.dp).testTag("expanded_glass_dock")) {
+        .windowInsetsPadding(railInsets).imePadding().padding(vertical = 8.dp).testTag("expanded_glass_dock")) {
         val collapsed = maxHeight < 480.dp // 窗口高度低于此阈值时侧栏 Tab 收起为溢出菜单按钮
         val controlsInOverflow = maxHeight < 360.dp // 窗口高度极小时将迷你播放器收入溢出菜单
         val showLabels = maxHeight >= 600.dp && LocalDensity.current.fontScale < 1.4f // 高度充足且系统字体未过大缩放时显示文字标签

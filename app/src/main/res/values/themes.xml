@@ -3,6 +3,7 @@
     <style name="Base.Theme.SeteaseCloudMusic" parent="android:Theme.Material.Light.NoActionBar">
         <!-- Customize your light theme here. -->
         <item name="android:windowBackground">@color/white</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
         <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
     </style>
 

@@ -103,10 +103,12 @@ internal fun appleMusicLyricSpring() = spring<Float>(
     visibilityThreshold = 0.0005f
 )
 
-/** 专辑页大封面随播放/暂停状态的缩放动效（暂停时缩至 0.78x，阻尼比 0.85f、刚度 210f）。 */
+internal const val AppleMusicPausedArtworkScale = 0.87f
+
+/** 专辑页大封面随播放/暂停状态的缩放动效（暂停时缩至 0.87x，阻尼比 0.85f、刚度 210f）。 */
 @Composable
 internal fun rememberAppleMusicPlaybackScale(isPlaying: Boolean): State<Float> = animateFloatAsState(
-    if (isPlaying) 1f else 0.78f,
+    if (isPlaying) 1f else AppleMusicPausedArtworkScale,
     spring(dampingRatio = 0.85f, stiffness = 210f), label = "albumPlaybackScale"
 )
 
