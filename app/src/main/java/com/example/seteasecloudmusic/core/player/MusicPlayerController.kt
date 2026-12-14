@@ -17,6 +17,8 @@ import com.example.seteasecloudmusic.core.common.toUserFriendlyMessage
 import com.example.seteasecloudmusic.core.cache.PlaybackCacheManager
 import com.example.seteasecloudmusic.core.cache.SavedPlaybackState
 import com.example.seteasecloudmusic.core.model.Track
+import com.example.seteasecloudmusic.core.network.ApiHttpException
+import com.example.seteasecloudmusic.core.network.NetworkMonitor
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -45,7 +48,8 @@ import javax.inject.Singleton
 class MusicPlayerController @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val trackPlaybackPreparer: TrackPlaybackPreparer,
-    private val playbackCacheManager: PlaybackCacheManager
+    private val playbackCacheManager: PlaybackCacheManager,
+    private val networkMonitor: NetworkMonitor
 ) {
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -73,8 +77,12 @@ class MusicPlayerController @Inject constructor(
     private var isConnecting: Boolean = false
     private var reconnectRequested = false
 
-    // 可恢复播放源错误重试计数（配合重试上限避免死循环）
+    // 可恢复播放源错误重试计数（配合重试上限与退避延迟避免死循环）
     private var streamUrlRetryCount = 0
+    // 因网络切换/断网中断播放后待网络恢复时自动续播标记（用户主动暂停/停止时清除）
+    private var pendingNetworkRecovery = false
+    private var networkRecoveryJob: Job? = null
+    private var bufferingStallJob: Job? = null
 
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
@@ -132,6 +140,11 @@ class MusicPlayerController @Inject constructor(
         }
 
         // 连接由首帧后的分阶段预热或实际播放命令触发，避免冷启动首帧提前拉起 MusicService 与 ExoPlayer
+        scope.launch {
+            networkMonitor.networkChanged.collect {
+                scheduleNetworkRecoveryCheck()
+            }
+        }
     }
 
     private fun activePlayer(): Player? = controller?.takeIf { it.isConnected } ?: servicePlayer
@@ -161,8 +174,15 @@ class MusicPlayerController @Inject constructor(
             }
 
             if (playbackState == Player.STATE_ENDED) {
+                cancelBufferingStallWatchdog()
                 handleTrackEnded()
                 return
+            }
+
+            if (mapped == PlayerStatus.BUFFERING) {
+                scheduleBufferingStallWatchdog()
+            } else {
+                cancelBufferingStallWatchdog()
             }
 
             _playbackState.update { current ->
@@ -191,6 +211,9 @@ class MusicPlayerController @Inject constructor(
                 }
             }
             if (isPlaying) {
+                streamUrlRetryCount = 0
+                pendingNetworkRecovery = false
+                cancelBufferingStallWatchdog()
                 scrobbleTracker.onPlaybackStarted()
                 startProgressTicker()
             } else {
@@ -244,20 +267,23 @@ class MusicPlayerController @Inject constructor(
 
         override fun onPlayerError(error: PlaybackException) {
             stopProgressTicker()
+            cancelBufferingStallWatchdog()
 
             val currentTrack = _playbackState.value.currentTrack
-            val isRecoverableSourceError =
-                error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+            val isRemoteTrack = currentTrack != null && !isLocalPlayableUrl(currentTrack.playableUrl)
+            val isRecoverableSourceError = isRecoverablePlaybackError(error.errorCode)
 
-            // 可恢复流媒体错误重试上限（单次播放请求最多重解析直链重试 2 次）
-            if (isRecoverableSourceError && currentTrack != null && streamUrlRetryCount < 2) {
-                streamUrlRetryCount++
-                trackPlaybackPreparer.invalidateTrackUrl(currentTrack.id)
-                retryPlaybackWithFreshUrl()
-                return
+            // 可恢复流媒体错误重试上限（单次播放请求最多重解析直链重试 MAX_STREAM_RETRY_COUNT 次，并附带退避延迟）
+            if (isRecoverableSourceError && isRemoteTrack) {
+                if (streamUrlRetryCount < MAX_STREAM_RETRY_COUNT) {
+                    val attempt = ++streamUrlRetryCount
+                    trackPlaybackPreparer.invalidateTrackUrl(currentTrack.id)
+                    retryPlaybackWithFreshUrl(delayMs = resolveStreamRetryDelayMs(attempt))
+                    return
+                }
+                pendingNetworkRecovery = true
+            } else {
+                pendingNetworkRecovery = false
             }
 
             _playbackState.update {
@@ -406,6 +432,27 @@ class MusicPlayerController @Inject constructor(
             val state = _playbackState.value
             if (state.currentQueueIndex in state.queueTracks.indices) {
                 playQueueIndex(state.currentQueueIndex, state.currentPositionMs)
+            }
+        } else {
+            val state = _playbackState.value
+            if (shouldReusePlayerMediaItem(
+                    connectedController.currentMediaItem?.mediaId,
+                    state.currentTrack?.id
+                )
+            ) {
+                val syncedStatus = when (connectedController.playbackState) {
+                    Player.STATE_READY -> if (connectedController.isPlaying) PlayerStatus.PLAYING else PlayerStatus.PAUSED
+                    Player.STATE_BUFFERING -> PlayerStatus.BUFFERING
+                    else -> state.status
+                }
+                _playbackState.update { it.copy(status = syncedStatus) }
+                if (syncedStatus == PlayerStatus.PLAYING) {
+                    streamUrlRetryCount = 0
+                    pendingNetworkRecovery = false
+                    startProgressTicker()
+                } else if (syncedStatus == PlayerStatus.BUFFERING) {
+                    scheduleBufferingStallWatchdog()
+                }
             }
         }
     }
@@ -763,11 +810,16 @@ class MusicPlayerController @Inject constructor(
     }
 
     fun pause() {
+        pendingNetworkRecovery = false
+        networkRecoveryJob?.cancel()
+        networkRecoveryJob = null
+        cancelBufferingStallWatchdog()
         activePlayer()?.pause()
         persistCurrentState()
     }
 
     fun resume() {
+        pendingNetworkRecovery = false
         val c = activePlayer()
         val state = _playbackState.value
         if (c != null && shouldReusePlayerMediaItem(c.currentMediaItem?.mediaId, state.currentTrack?.id)) {
@@ -781,11 +833,16 @@ class MusicPlayerController @Inject constructor(
     }
 
     fun stop() {
+        pendingNetworkRecovery = false
+        networkRecoveryJob?.cancel()
+        networkRecoveryJob = null
+        cancelBufferingStallWatchdog()
         activePlayer()?.stop()
         persistCurrentState()
     }
 
     fun seekTo(positionMs: Int) {
+        cancelBufferingStallWatchdog()
         activePlayer()?.seekTo(positionMs.toLong())
         _playbackState.update { it.copy(currentPositionMs = positionMs) }
         persistCurrentState()
@@ -842,7 +899,7 @@ class MusicPlayerController @Inject constructor(
                             it.copy(
                                 currentTrack = newTrack,
                                 queueTracks = updatedQueue,
-                                status = if (c != null) PlayerStatus.PLAYING else PlayerStatus.BUFFERING
+                                status = PlayerStatus.BUFFERING
                             )
                         }
                     }
@@ -863,6 +920,10 @@ class MusicPlayerController @Inject constructor(
 
         persistCurrentState()
         stopProgressTicker()
+        cancelBufferingStallWatchdog()
+        networkRecoveryJob?.cancel()
+        networkRecoveryJob = null
+        pendingNetworkRecovery = false
         playJob?.cancel()
         playJob = null
         invalidatePrefetch()
@@ -906,7 +967,12 @@ class MusicPlayerController @Inject constructor(
             .build()
     }
 
-    private fun playQueueIndex(index: Int, initialSeekMs: Int = 0) {
+    private fun playQueueIndex(
+        index: Int,
+        initialSeekMs: Int = 0,
+        resetRetryCount: Boolean = true,
+        initialDelayMs: Long = 0L
+    ) {
         val queue = _playbackState.value.queueTracks
         if (index !in queue.indices) {
             _playbackState.update {
@@ -917,8 +983,12 @@ class MusicPlayerController @Inject constructor(
 
         val track = queue[index]
         invalidatePrefetch()
+        cancelBufferingStallWatchdog()
         playJob?.cancel()
-        streamUrlRetryCount = 0
+        if (resetRetryCount) {
+            streamUrlRetryCount = 0
+        }
+        pendingNetworkRecovery = false
         val requestId = nextPlayRequestId()
 
         val prevTrack = _playbackState.value.currentTrack
@@ -969,6 +1039,13 @@ class MusicPlayerController @Inject constructor(
         }
 
         playJob = scope.launch {
+            if (initialDelayMs > 0L) {
+                delay(initialDelayMs)
+                if (isStaleRequest(requestId)) {
+                    return@launch
+                }
+            }
+
             // 命中未过期直链时直接起播；若缺少码率/音源信息则在后台补全后再播
             if (directUrl != null) {
                 val enrichedTrack = if (needsEnrichment) {
@@ -993,7 +1070,7 @@ class MusicPlayerController @Inject constructor(
                     current.copy(
                         currentTrack = enrichedTrack,
                         queueTracks = updatedQueue,
-                        status = PlayerStatus.PLAYING
+                        status = PlayerStatus.BUFFERING
                     )
                 }
 
@@ -1018,6 +1095,7 @@ class MusicPlayerController @Inject constructor(
 
                     val url = t.playableUrl
                     if (url.isNullOrBlank() || !t.isPlayable) {
+                        pendingNetworkRecovery = false
                         _playbackState.update {
                             it.copy(status = PlayerStatus.ERROR, errorMessage = "该歌曲暂无法播放")
                         }
@@ -1034,7 +1112,7 @@ class MusicPlayerController @Inject constructor(
                         current.copy(
                             currentTrack = t,
                             queueTracks = updatedQueue,
-                            status = PlayerStatus.PLAYING
+                            status = PlayerStatus.BUFFERING
                         )
                     }
 
@@ -1049,6 +1127,8 @@ class MusicPlayerController @Inject constructor(
                     if (isStaleRequest(requestId)) {
                         return@onFailure
                     }
+                    pendingNetworkRecovery = !isLocalPlayableUrl(track.playableUrl) &&
+                        isRecoverablePreparationError(e, isOnline = networkMonitor.checkOnlineStatus())
                     _playbackState.update {
                         it.copy(status = PlayerStatus.ERROR, errorMessage = e.toUserFriendlyMessage("播放歌曲"))
                     }
@@ -1067,6 +1147,9 @@ class MusicPlayerController @Inject constructor(
             }
             player.prepare()
             player.play()
+            if (controller?.isConnected != true) {
+                connect()
+            }
         } else {
             pendingPlayItem = item to initialSeekMs
             connect()
@@ -1077,7 +1160,7 @@ class MusicPlayerController @Inject constructor(
      * 播放源出现可恢复网络/HTTP 错误时，清除失效直链并重新解析播放地址，从当前进度续播
      * （受 streamUrlRetryCount 重试上限约束，防止死循环）
      */
-    private fun retryPlaybackWithFreshUrl() {
+    private fun retryPlaybackWithFreshUrl(delayMs: Long = 0L) {
         val state = _playbackState.value
         val index = state.currentQueueIndex
         if (index !in state.queueTracks.indices) return
@@ -1086,7 +1169,136 @@ class MusicPlayerController @Inject constructor(
         refreshedQueue[index] = refreshedQueue[index].withoutExpiredRemoteUrl()
         _playbackState.update { it.copy(queueTracks = refreshedQueue) }
 
-        playQueueIndex(index, initialSeekMs = state.currentPositionMs)
+        playQueueIndex(
+            index = index,
+            initialSeekMs = state.currentPositionMs,
+            resetRetryCount = false,
+            initialDelayMs = delayMs
+        )
+    }
+
+    /**
+     * 网络切换或重连防抖处理：
+     * 1. 清空旧网络缓存直链及队列中相邻曲目的旧网络预拉链接
+     * 2. 若当前正在播放，按新网络质量重新预热相邻曲目
+     * 3. 若因网络错误停在 ERROR 或切网后长时间卡在 BUFFERING，自动重解析直链从原进度续播
+     */
+    private fun scheduleNetworkRecoveryCheck() {
+        networkRecoveryJob?.cancel()
+        networkRecoveryJob = scope.launch {
+            delay(NETWORK_CHANGE_DEBOUNCE_MS)
+            handleNetworkChanged()
+        }
+    }
+
+    private suspend fun handleNetworkChanged() {
+        val isOnline = networkMonitor.checkOnlineStatus()
+        if (!isOnline) return
+
+        trackPlaybackPreparer.invalidateAllTrackUrls()
+
+        var queueUpdated = false
+        var currentIndex = -1
+        var currentStatus = PlayerStatus.IDLE
+        _playbackState.update { state ->
+            val stripped = stripRemoteUrlsExceptCurrent(state.queueTracks, state.currentQueueIndex)
+            currentIndex = state.currentQueueIndex
+            currentStatus = state.status
+            if (stripped != state.queueTracks) {
+                queueUpdated = true
+                state.copy(queueTracks = stripped)
+            } else {
+                state
+            }
+        }
+        if (queueUpdated) {
+            persistCurrentState()
+        }
+        if (currentStatus == PlayerStatus.PLAYING && currentIndex >= 0) {
+            prefetchNeighbors(currentIndex)
+        }
+
+        val snapshot = _playbackState.value
+        val playerPlayWhenReady = activePlayer()?.playWhenReady == true
+        if (!shouldAttemptNetworkRecovery(
+                status = snapshot.status,
+                currentTrack = snapshot.currentTrack,
+                pendingNetworkRecovery = pendingNetworkRecovery,
+                isOnline = isOnline,
+                isPlayerPlayWhenReady = playerPlayWhenReady
+            )
+        ) {
+            return
+        }
+
+        val targetTrack = snapshot.currentTrack ?: return
+        if (snapshot.status == PlayerStatus.ERROR && pendingNetworkRecovery) {
+            pendingNetworkRecovery = false
+            streamUrlRetryCount = 0
+            trackPlaybackPreparer.invalidateTrackUrl(targetTrack.id)
+            retryPlaybackWithFreshUrl(delayMs = 0L)
+            return
+        }
+
+        if (snapshot.status == PlayerStatus.BUFFERING && playJob?.isActive != true && playerPlayWhenReady) {
+            val requestIdSnapshot = latestPlayRequestId
+            val trackIdSnapshot = targetTrack.id
+            val positionSnapshot = snapshot.currentPositionMs
+            delay(NETWORK_BUFFERING_GRACE_MS)
+            val afterGrace = _playbackState.value
+            val stillPlayWhenReady = activePlayer()?.playWhenReady == true
+            if (afterGrace.status == PlayerStatus.BUFFERING &&
+                afterGrace.currentTrack?.id == trackIdSnapshot &&
+                latestPlayRequestId == requestIdSnapshot &&
+                afterGrace.currentPositionMs == positionSnapshot &&
+                stillPlayWhenReady &&
+                networkMonitor.checkOnlineStatus()
+            ) {
+                streamUrlRetryCount = 0
+                trackPlaybackPreparer.invalidateTrackUrl(trackIdSnapshot)
+                retryPlaybackWithFreshUrl(delayMs = 0L)
+            }
+        }
+    }
+
+    /**
+     * 缓冲卡死看门狗：在线曲目维持 playWhenReady 且停留在 STATE_BUFFERING 超过阈值且进度未前进时，
+     * 主动失效旧直链并以退避计数内重试拉流，避免半开 socket 永久卡死在缓冲态。
+     */
+    private fun scheduleBufferingStallWatchdog() {
+        cancelBufferingStallWatchdog()
+        val state = _playbackState.value
+        val track = state.currentTrack ?: return
+        if (isLocalPlayableUrl(track.playableUrl)) return
+        if (playJob?.isActive == true || activePlayer()?.playWhenReady != true) return
+
+        val trackIdSnapshot = track.id
+        val requestIdSnapshot = latestPlayRequestId
+        val positionSnapshot = state.currentPositionMs
+
+        bufferingStallJob = scope.launch {
+            delay(BUFFERING_STALL_RECOVERY_MS)
+            val latest = _playbackState.value
+            val player = activePlayer()
+            if (latest.status == PlayerStatus.BUFFERING &&
+                latest.currentTrack?.id == trackIdSnapshot &&
+                latestPlayRequestId == requestIdSnapshot &&
+                latest.currentPositionMs == positionSnapshot &&
+                player?.playWhenReady == true &&
+                playJob?.isActive != true &&
+                networkMonitor.checkOnlineStatus() &&
+                streamUrlRetryCount < MAX_STREAM_RETRY_COUNT
+            ) {
+                streamUrlRetryCount++
+                trackPlaybackPreparer.invalidateTrackUrl(trackIdSnapshot)
+                retryPlaybackWithFreshUrl(delayMs = 0L)
+            }
+        }
+    }
+
+    private fun cancelBufferingStallWatchdog() {
+        bufferingStallJob?.cancel()
+        bufferingStallJob = null
     }
 
     private fun persistCurrentState() {
@@ -1198,6 +1410,57 @@ class MusicPlayerController @Inject constructor(
     companion object {
         const val QUEUE_SOURCE_PRIVATE_DJ = "PRIVATE_DJ"
         private const val SERVICE_RECONNECT_DELAY_MS = 500L // 服务断连后延迟重连间隔（ms，防止高频重复拉起服务）
+        internal const val MAX_STREAM_RETRY_COUNT = 2
+        private const val NETWORK_CHANGE_DEBOUNCE_MS = 600L
+        private const val NETWORK_BUFFERING_GRACE_MS = 1_500L
+        private const val BUFFERING_STALL_RECOVERY_MS = 8_000L
+
+        internal fun isLocalPlayableUrl(url: String?): Boolean {
+            if (url.isNullOrBlank()) return false
+            return url.startsWith("content:") ||
+                url.startsWith("file:") ||
+                (url.startsWith("/") && !url.startsWith("http"))
+        }
+
+        internal fun isRecoverablePlaybackError(errorCode: Int): Boolean =
+            errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+
+        internal fun isRecoverablePreparationError(error: Throwable, isOnline: Boolean): Boolean {
+            if (error is ApiHttpException && error.httpStatusCode in 400..499) {
+                return false
+            }
+            return error is IOException || !isOnline
+        }
+
+        internal fun resolveStreamRetryDelayMs(attempt: Int): Long =
+            if (attempt <= 1) 1_000L else 2_500L
+
+        /** 清理队列中除当前正在播放曲目之外的旧网络直链，防止切网后切歌复用失效 CDN URL。 */
+        internal fun stripRemoteUrlsExceptCurrent(queue: List<Track>, currentIndex: Int): List<Track> {
+            if (queue.isEmpty()) return queue
+            return queue.mapIndexed { idx, track ->
+                if (idx == currentIndex) track else track.withoutExpiredRemoteUrl()
+            }
+        }
+
+        internal fun shouldAttemptNetworkRecovery(
+            status: PlayerStatus,
+            currentTrack: Track?,
+            pendingNetworkRecovery: Boolean,
+            isOnline: Boolean,
+            isPlayerPlayWhenReady: Boolean
+        ): Boolean {
+            if (!isOnline || currentTrack == null || isLocalPlayableUrl(currentTrack.playableUrl)) {
+                return false
+            }
+            if (status == PlayerStatus.ERROR && pendingNetworkRecovery) {
+                return true
+            }
+            return status == PlayerStatus.BUFFERING && isPlayerPlayWhenReady
+        }
 
         /** 根据播放模式计算下一首队列索引；[isAutoAdvance] 为 true 时单曲循环维持当前曲目。 */
         internal fun resolveNextQueueIndex(

@@ -37,8 +37,11 @@ import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.MediaStyleNotificationHelper
@@ -63,12 +66,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.example.seteasecloudmusic.core.network.NetworkMonitor
 import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
 import com.hchen.superlyricapi.SuperLyricData
 import com.hchen.superlyricapi.SuperLyricHelper
 import com.hchen.superlyricapi.SuperLyricLine
 import com.hchen.superlyricapi.SuperLyricWord
 import dagger.hilt.android.AndroidEntryPoint
+import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 /**
@@ -345,10 +352,16 @@ class MusicService : MediaSessionService() {
     @Inject
     lateinit var floatingLyricOverlayController: FloatingLyricOverlayController
 
+    @Inject
+    lateinit var networkMonitor: NetworkMonitor
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     // 播放器实例：真正负责音频播放
     private var player: ExoPlayer? = null
+
+    // 流媒体专用 HTTP 客户端（独立于 API 拦截器链，切网时主动驱逐失效连接）
+    private var mediaHttpClient: OkHttpClient? = null
 
     // 媒体会话：向系统暴露播放控制能力
     private var mediaSession: MediaSession? = null
@@ -669,7 +682,21 @@ class MusicService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        // 2. 创建 ExoPlayer 并配置流媒体缓冲参数与网络唤醒锁
+        // 2. 创建流媒体专用 OkHttpClient + ExoPlayer，配置缓冲参数与网络唤醒锁
+        val streamHttpClient = OkHttpClient.Builder()
+            .connectionPool(ConnectionPool(5, 30, TimeUnit.SECONDS))
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+        this.mediaHttpClient = streamHttpClient
+        val dataSourceFactory = DefaultDataSource.Factory(
+            this,
+            OkHttpDataSource.Factory(streamHttpClient)
+        )
+
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 /* minBufferMs = */ 15_000,                  // 最低维持缓冲时长（ms，低于此值触发继续拉流）
@@ -680,11 +707,18 @@ class MusicService : MediaSessionService() {
             .build()
 
         val exoPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true) // 音频输出切换（如拔出耳机）时自动暂停
             .setWakeMode(C.WAKE_MODE_NETWORK)  // 播放期间持有 CPU 与网络锁，防止后台网络断流
             .build()
+
+        serviceScope.launch(Dispatchers.IO) {
+            networkMonitor.networkChanged.collect {
+                runCatching { streamHttpClient.connectionPool.evictAll() }
+            }
+        }
 
         // 注册 SuperLyric 歌词发行商
         SuperLyricHelper.registerPublisher()
@@ -1407,6 +1441,8 @@ class MusicService : MediaSessionService() {
         serviceScope.cancel()
         mediaSession?.release()
         player?.release()
+        runCatching { mediaHttpClient?.connectionPool?.evictAll() }
+        mediaHttpClient = null
 
         mediaSession = null
         player = null

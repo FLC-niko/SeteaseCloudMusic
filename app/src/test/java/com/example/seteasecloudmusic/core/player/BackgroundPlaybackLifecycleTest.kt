@@ -1,15 +1,19 @@
 package com.example.seteasecloudmusic.core.player
 
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import com.example.seteasecloudmusic.core.model.Album
 import com.example.seteasecloudmusic.core.model.Artist
 import com.example.seteasecloudmusic.core.model.Track
+import com.example.seteasecloudmusic.core.network.ApiHttpException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class BackgroundPlaybackLifecycleTest {
 
@@ -424,5 +428,105 @@ class BackgroundPlaybackLifecycleTest {
         assertEquals(Timeline.EMPTY, receivedTimeline)
         assertEquals(Tracks.EMPTY, receivedTracks)
         assertEquals(Player.STATE_BUFFERING, receivedPlaybackState)
+    }
+
+    @Test
+    fun streamRecoveryErrorHelpers_classifyRecoverableErrorsAndRetryDelays() {
+        assertTrue(MusicPlayerController.isRecoverablePlaybackError(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
+        assertTrue(MusicPlayerController.isRecoverablePlaybackError(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
+        assertTrue(MusicPlayerController.isRecoverablePlaybackError(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT))
+        assertTrue(MusicPlayerController.isRecoverablePlaybackError(PlaybackException.ERROR_CODE_IO_UNSPECIFIED))
+        assertFalse(MusicPlayerController.isRecoverablePlaybackError(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED))
+
+        assertTrue(MusicPlayerController.isRecoverablePreparationError(IOException("timeout"), isOnline = true))
+        assertTrue(MusicPlayerController.isRecoverablePreparationError(IllegalStateException("offline"), isOnline = false))
+        assertFalse(
+            MusicPlayerController.isRecoverablePreparationError(
+                ApiHttpException(httpStatusCode = 404, apiErrorCode = 404, apiMessage = "missing", message = "Not Found"),
+                isOnline = true
+            )
+        )
+
+        assertEquals(1_000L, MusicPlayerController.resolveStreamRetryDelayMs(1))
+        assertEquals(2_500L, MusicPlayerController.resolveStreamRetryDelayMs(2))
+        assertEquals(2_500L, MusicPlayerController.resolveStreamRetryDelayMs(3))
+    }
+
+    @Test
+    fun stripRemoteUrlsExceptCurrent_clearsNeighborRemoteUrlsWhilePreservingCurrentAndLocal() {
+        val current = sampleTrack(id = 1L).copy(playableUrl = "https://cdn.example.com/1.flac")
+        val nextRemote = sampleTrack(id = 2L).copy(playableUrl = "https://cdn.example.com/2.flac")
+        val prevLocal = sampleTrack(id = 3L).copy(playableUrl = "content://media/external/audio/media/3")
+
+        val result = MusicPlayerController.stripRemoteUrlsExceptCurrent(
+            queue = listOf(prevLocal, current, nextRemote),
+            currentIndex = 1
+        )
+
+        assertEquals("content://media/external/audio/media/3", result[0].playableUrl)
+        assertEquals("https://cdn.example.com/1.flac", result[1].playableUrl)
+        assertNull(result[2].playableUrl)
+    }
+
+    @Test
+    fun shouldAttemptNetworkRecovery_triggersOnlyForOnlineRecoverableRemoteTracks() {
+        val remoteTrack = sampleTrack(id = 10L).copy(playableUrl = "https://cdn.example.com/10.mp3")
+        val localTrack = sampleTrack(id = 11L).copy(playableUrl = "/storage/emulated/0/Music/test.flac")
+
+        assertTrue(
+            MusicPlayerController.shouldAttemptNetworkRecovery(
+                status = PlayerStatus.ERROR,
+                currentTrack = remoteTrack,
+                pendingNetworkRecovery = true,
+                isOnline = true,
+                isPlayerPlayWhenReady = false
+            )
+        )
+        assertTrue(
+            MusicPlayerController.shouldAttemptNetworkRecovery(
+                status = PlayerStatus.BUFFERING,
+                currentTrack = remoteTrack,
+                pendingNetworkRecovery = false,
+                isOnline = true,
+                isPlayerPlayWhenReady = true
+            )
+        )
+        // 手动暂停、非恢复性错误、本地曲目或仍离线时均不触发自动续播
+        assertFalse(
+            MusicPlayerController.shouldAttemptNetworkRecovery(
+                status = PlayerStatus.PAUSED,
+                currentTrack = remoteTrack,
+                pendingNetworkRecovery = true,
+                isOnline = true,
+                isPlayerPlayWhenReady = false
+            )
+        )
+        assertFalse(
+            MusicPlayerController.shouldAttemptNetworkRecovery(
+                status = PlayerStatus.ERROR,
+                currentTrack = remoteTrack,
+                pendingNetworkRecovery = false,
+                isOnline = true,
+                isPlayerPlayWhenReady = false
+            )
+        )
+        assertFalse(
+            MusicPlayerController.shouldAttemptNetworkRecovery(
+                status = PlayerStatus.ERROR,
+                currentTrack = localTrack,
+                pendingNetworkRecovery = true,
+                isOnline = true,
+                isPlayerPlayWhenReady = false
+            )
+        )
+        assertFalse(
+            MusicPlayerController.shouldAttemptNetworkRecovery(
+                status = PlayerStatus.BUFFERING,
+                currentTrack = remoteTrack,
+                pendingNetworkRecovery = false,
+                isOnline = false,
+                isPlayerPlayWhenReady = true
+            )
+        )
     }
 }

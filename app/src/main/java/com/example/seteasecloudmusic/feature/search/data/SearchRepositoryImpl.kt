@@ -189,6 +189,10 @@ class SearchRepositoryImpl @Inject constructor(
         trackUrlCache.keys.removeIf { it.startsWith(prefix) }
     }
 
+    override fun invalidateAllTrackUrls() {
+        trackUrlCache.clear()
+    }
+
     override suspend fun getTrackUrl(
         trackId: Long,
         level: String

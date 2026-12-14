@@ -47,4 +47,9 @@ interface TrackPlaybackPreparer {
      * 主动使指定曲目的内存直链缓存失效（用于 HTTP 403 / 播放源异常时强制重新拉取）
      */
     fun invalidateTrackUrl(trackId: Long) {}
+
+    /**
+     * 主动清空所有在线直链内存缓存（网络切换后避免复用旧出口 IP / 旧音质档位的缓存直链）
+     */
+    fun invalidateAllTrackUrls() {}
 }

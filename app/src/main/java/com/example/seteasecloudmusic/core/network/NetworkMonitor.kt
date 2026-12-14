@@ -121,6 +121,8 @@ class NetworkMonitor @Inject constructor(
             network: Network,
             networkCapabilities: NetworkCapabilities
         ) {
+            val wasOnline = _isOnline.value
+            val wasCellular = _isCellularNetwork.value
             val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             val validated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             val online = hasInternet && validated
@@ -132,6 +134,9 @@ class NetworkMonitor @Inject constructor(
             android.util.Log.d("NetworkMonitor", "onCapabilitiesChanged: hasInternet=$hasInternet, validated=$validated, cellular=$isCellular")
             _isOnline.value = online
             _isCellularNetwork.value = isCellular
+            if (online && (!wasOnline || isCellular != wasCellular)) {
+                _networkChanged.tryEmit(Unit)
+            }
             if (!hasInternet) {
                 // 同样走防抖路径，与 onLost 保持一致的判定口径
                 scheduleOfflineCheck()
