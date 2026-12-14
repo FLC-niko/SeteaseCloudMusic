@@ -1,6 +1,7 @@
 package com.example.seteasecloudmusic.feature.player.presentation
 
 import androidx.compose.ui.geometry.Rect
+import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -53,5 +54,17 @@ class PlayerMotionTest {
         assertEquals(sourceArt, playerTopAnchoredArtworkRect(sourceArt, targetArt, mini, full, 0f))
         assertEquals(targetArt, playerTopAnchoredArtworkRect(sourceArt, targetArt, mini, full, 1f))
         assertFalse(Rect(0f, 0f, Float.NaN, 40f).isUsable())
+    }
+
+    @Test fun fluidBackgroundAnimation_defaultsOnAndRequiresBothPlaybackAndSetting() {
+        assertTrue(PlayerSettingsManager.DEFAULT_PLAYER_FLUID_BACKGROUND_ENABLED)
+        assertTrue(resolveFluidBackgroundAnimationActive(isPlaying = true, fluidAnimationEnabled = true))
+        assertFalse(resolveFluidBackgroundAnimationActive(isPlaying = true, fluidAnimationEnabled = false))
+        assertFalse(resolveFluidBackgroundAnimationActive(isPlaying = false, fluidAnimationEnabled = true))
+        assertFalse(resolveFluidBackgroundAnimationActive(isPlaying = false, fluidAnimationEnabled = false))
+    }
+
+    @Test fun artworkPlaceholderColor_isFullyOpaqueToMaskHwuiShadowCutout() {
+        assertEquals(1f, PlayerArtworkPlaceholderColor.alpha, 0f)
     }
 }

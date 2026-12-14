@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.painterResource
 import com.example.seteasecloudmusic.R
 import com.example.seteasecloudmusic.feature.player.presentation.LocalPlayerArtwork
+import com.example.seteasecloudmusic.feature.player.presentation.PlayerArtworkPlaceholderColor
 import com.example.seteasecloudmusic.feature.player.presentation.isUsable
 import com.example.seteasecloudmusic.feature.player.presentation.mix
 import com.example.seteasecloudmusic.feature.player.presentation.playerArtworkRect
@@ -243,7 +244,7 @@ private fun MovingPlayerArtwork(
                 ambientShadowColor = Color.Black.copy(alpha = 0.65f)
                 spotShadowColor = Color.Black.copy(alpha = 0.80f)
             }
-            .background(Color(0xFF282830)),
+            .background(PlayerArtworkPlaceholderColor),
         contentAlignment = Alignment.Center
     ) {
         if (!imageUrl.isNullOrBlank()) {

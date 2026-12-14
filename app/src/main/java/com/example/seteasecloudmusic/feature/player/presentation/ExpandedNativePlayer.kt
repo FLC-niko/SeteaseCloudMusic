@@ -245,7 +245,7 @@ internal fun ExpandedNativePlayerContent(
                                     }
                                     .shadow(24.dp, RoundedRectangle(24.dp))
                                     .clip(RoundedRectangle(24.dp))
-                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .background(PlayerArtworkPlaceholderColor)
                                     .onGloballyPositioned { onArtworkBoundsChanged(it.boundsInRoot()) },
                                 contentAlignment = Alignment.Center
                             ) {

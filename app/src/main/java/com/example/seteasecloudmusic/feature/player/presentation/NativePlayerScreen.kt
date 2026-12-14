@@ -670,6 +670,7 @@ internal fun NativePlayerContent(
                     shape = RoundedRectangle(with(density) { (frame.cornerRadius / scale).toDp() })
                     clip = true
                 }
+                .background(PlayerArtworkPlaceholderColor)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
