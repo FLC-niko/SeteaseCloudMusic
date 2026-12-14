@@ -115,6 +115,7 @@ fun AccountLoginSheetContent(
     val themeMode by viewModel.playerSettingsManager.themeMode.collectAsStateWithLifecycle()
     val topAmbientEnabled by viewModel.playerSettingsManager.topAmbientEnabled.collectAsStateWithLifecycle()
     val topAmbientColorArgb by viewModel.playerSettingsManager.topAmbientColorArgb.collectAsStateWithLifecycle()
+    val playerFluidBackgroundEnabled by viewModel.playerSettingsManager.playerFluidBackgroundEnabled.collectAsStateWithLifecycle()
     val liquidGlassOpacity by viewModel.playerSettingsManager.liquidGlassOpacity.collectAsStateWithLifecycle()
     val bluetoothLyricsEnabled by viewModel.playerSettingsManager.bluetoothLyricsEnabled.collectAsStateWithLifecycle()
     val superLyricApiEnabled by viewModel.playerSettingsManager.superLyricApiEnabled.collectAsStateWithLifecycle()
@@ -214,6 +215,10 @@ fun AccountLoginSheetContent(
                                 onTopAmbientEnabledChange = { viewModel.playerSettingsManager.setTopAmbientEnabled(it) },
                                 topAmbientColorArgb = topAmbientColorArgb,
                                 onTopAmbientColorClick = { showTopAmbientColorDialog = true },
+                                playerFluidBackgroundEnabled = playerFluidBackgroundEnabled,
+                                onPlayerFluidBackgroundEnabledChange = {
+                                    viewModel.playerSettingsManager.setPlayerFluidBackgroundEnabled(it)
+                                },
                                 liquidGlassOpacity = liquidGlassOpacity,
                                 onLiquidGlassOpacityChange = {
                                     viewModel.playerSettingsManager.setLiquidGlassOpacity(it, persist = false)
@@ -416,6 +421,8 @@ private fun MethodSelectionPanel(
     onTopAmbientEnabledChange: (Boolean) -> Unit,
     topAmbientColorArgb: Int,
     onTopAmbientColorClick: () -> Unit,
+    playerFluidBackgroundEnabled: Boolean,
+    onPlayerFluidBackgroundEnabledChange: (Boolean) -> Unit,
     liquidGlassOpacity: Float,
     onLiquidGlassOpacityChange: (Float) -> Unit,
     onLiquidGlassOpacityChangeFinished: (Float) -> Unit,
@@ -495,6 +502,8 @@ private fun MethodSelectionPanel(
             onTopAmbientEnabledChange = onTopAmbientEnabledChange,
             topAmbientColorArgb = topAmbientColorArgb,
             onTopAmbientColorClick = onTopAmbientColorClick,
+            playerFluidBackgroundEnabled = playerFluidBackgroundEnabled,
+            onPlayerFluidBackgroundEnabledChange = onPlayerFluidBackgroundEnabledChange,
             liquidGlassOpacity = liquidGlassOpacity,
             onLiquidGlassOpacityChange = onLiquidGlassOpacityChange,
             onLiquidGlassOpacityChangeFinished = onLiquidGlassOpacityChangeFinished,

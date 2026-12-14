@@ -177,8 +177,11 @@ data class LiquidGlassAppearance(
 val LocalAppColors = staticCompositionLocalOf { LightAppColors }
 val LocalTopAmbientAppearance = staticCompositionLocalOf { TopAmbientAppearance() }
 val LocalLiquidGlassAppearance = staticCompositionLocalOf { LiquidGlassAppearance() }
+val LocalPlayerFluidBackgroundEnabled = staticCompositionLocalOf {
+    PlayerSettingsManager.DEFAULT_PLAYER_FLUID_BACKGROUND_ENABLED
+}
 
-/** 主题颜色与顶部氛围外观访问入口。 */
+/** 主题颜色与外观配置访问入口。 */
 object AppTheme {
     val colors: AppColorPalette
         @Composable
@@ -199,16 +202,22 @@ object AppTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalLiquidGlassAppearance.current
+
+    val playerFluidBackgroundEnabled: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalPlayerFluidBackgroundEnabled.current
 }
 
 /**
- * 应用根主题容器：注入语义色板、顶部氛围与液态玻璃外观配置，同步系统状态栏/导航栏图标亮暗与窗口底色，并挂载 Miuix 主题。
+ * 应用根主题容器：注入语义色板、顶部氛围、液态玻璃与播放页流体背景配置，同步系统状态栏/导航栏图标亮暗与窗口底色，并挂载 Miuix 主题。
  */
 @Composable
 fun SeteaseCloudMusicTheme(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     topAmbientAppearance: TopAmbientAppearance = TopAmbientAppearance(),
     liquidGlassAppearance: LiquidGlassAppearance = LiquidGlassAppearance(),
+    playerFluidBackgroundEnabled: Boolean = PlayerSettingsManager.DEFAULT_PLAYER_FLUID_BACKGROUND_ENABLED,
     content: @Composable () -> Unit
 ) {
     val darkTheme = resolveDarkTheme(themeMode, isSystemInDarkTheme())
@@ -233,7 +242,8 @@ fun SeteaseCloudMusicTheme(
     CompositionLocalProvider(
         LocalAppColors provides appColors,
         LocalTopAmbientAppearance provides topAmbientAppearance,
-        LocalLiquidGlassAppearance provides liquidGlassAppearance
+        LocalLiquidGlassAppearance provides liquidGlassAppearance,
+        LocalPlayerFluidBackgroundEnabled provides playerFluidBackgroundEnabled
     ) {
         MiuixThemeHost(
             darkTheme = darkTheme,

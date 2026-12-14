@@ -73,6 +73,8 @@ internal fun AppSettingsSections(
     onTopAmbientEnabledChange: (Boolean) -> Unit,
     topAmbientColorArgb: Int,
     onTopAmbientColorClick: () -> Unit,
+    playerFluidBackgroundEnabled: Boolean,
+    onPlayerFluidBackgroundEnabledChange: (Boolean) -> Unit,
     liquidGlassOpacity: Float,
     onLiquidGlassOpacityChange: (Float) -> Unit,
     onLiquidGlassOpacityChangeFinished: (Float) -> Unit,
@@ -245,6 +247,12 @@ internal fun AppSettingsSections(
                     onClick = onTopAmbientColorClick
                 )
             }
+            SwitchPreference(
+                title = "播放页流体背景",
+                summary = "播放时呈现动态流体渐变，关闭后保持静态封面渐变以节省功耗",
+                checked = playerFluidBackgroundEnabled,
+                onCheckedChange = onPlayerFluidBackgroundEnabledChange
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))

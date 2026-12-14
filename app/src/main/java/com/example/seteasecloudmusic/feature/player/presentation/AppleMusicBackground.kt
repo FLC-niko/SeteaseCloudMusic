@@ -30,16 +30,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
+ * 解析当前是否应驱动流体背景持续流动动画：仅在歌曲播放中且流体背景开关开启时流动；
+ * 关闭开关后保留静态封面网格渐变与切歌交叉淡入淡出过渡。
+ */
+internal fun resolveFluidBackgroundAnimationActive(
+    isPlaying: Boolean,
+    fluidAnimationEnabled: Boolean
+): Boolean = isPlaying && fluidAnimationEnabled
+
+/**
  * 封面动态取色流体网格背景：
  * 1. 对封面进行 32x32 采样并经过色彩滤镜矩阵（对比度、饱和度、亮度及 4x 模糊）处理
  * 2. 使用双三次 Hermite 曲面网格扭曲，结合 AGSL RuntimeShader 流体旋转、防色带抖动噪点与边缘暗角绘制
- * 3. 切歌时通过余弦曲线在前后纹理间跨帧叠化过渡
+ * 3. 切歌时通过余弦曲线在前后纹理间跨帧叠化过渡；关闭流体动画开关时仅保留静态网格与切歌过渡
  */
 @Composable
 fun AppleMusicBackground(
     coverUrl: String?,
     isPlaying: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fluidAnimationEnabled: Boolean = true
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -103,9 +113,13 @@ fun AppleMusicBackground(
     }
 
     val activeAlbum = loadedAlbum ?: placeholderAlbum
+    val shouldAnimateFluid = resolveFluidBackgroundAnimationActive(
+        isPlaying = isPlaying,
+        fluidAnimationEnabled = fluidAnimationEnabled
+    )
 
-    LaunchedEffect(renderer, isPlaying) {
-        renderer.isPlaying = isPlaying
+    LaunchedEffect(renderer, shouldAnimateFluid) {
+        renderer.isPlaying = shouldAnimateFluid
         frameVersion.intValue++
     }
 
@@ -116,7 +130,7 @@ fun AppleMusicBackground(
         }
     }
 
-    LaunchedEffect(renderer, lifecycleOwner, activeAlbum, isPlaying) {
+    LaunchedEffect(renderer, lifecycleOwner, activeAlbum, shouldAnimateFluid) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             renderer.resetFrameClock()
             runMeshFrames(

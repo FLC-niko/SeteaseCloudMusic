@@ -110,6 +110,9 @@ class PlayerSettingsManager @Inject constructor(
     private val _liquidGlassOpacity = MutableStateFlow(loadSavedLiquidGlassOpacity())
     val liquidGlassOpacity: StateFlow<Float> = _liquidGlassOpacity.asStateFlow()
 
+    private val _playerFluidBackgroundEnabled = MutableStateFlow(loadSavedPlayerFluidBackgroundEnabled())
+    val playerFluidBackgroundEnabled: StateFlow<Boolean> = _playerFluidBackgroundEnabled.asStateFlow()
+
     private val _playlistDetailStyle = MutableStateFlow(loadSavedPlaylistDetailStyle())
     val playlistDetailStyle: StateFlow<String> = _playlistDetailStyle.asStateFlow()
 
@@ -266,6 +269,11 @@ class PlayerSettingsManager @Inject constructor(
         }
     }
 
+    fun setPlayerFluidBackgroundEnabled(enabled: Boolean) {
+        _playerFluidBackgroundEnabled.value = enabled
+        prefs.edit().putBoolean(KEY_PLAYER_FLUID_BACKGROUND_ENABLED, enabled).apply()
+    }
+
     fun setPlaylistDetailStyle(styleId: String) {
         _playlistDetailStyle.value = styleId
         prefs.edit().putString(KEY_PLAYLIST_STYLE, styleId).apply()
@@ -365,6 +373,13 @@ class PlayerSettingsManager @Inject constructor(
         }
     }
 
+    private fun loadSavedPlayerFluidBackgroundEnabled(): Boolean {
+        return prefs.getBoolean(
+            KEY_PLAYER_FLUID_BACKGROUND_ENABLED,
+            DEFAULT_PLAYER_FLUID_BACKGROUND_ENABLED
+        )
+    }
+
     private fun loadSavedPlaylistDetailStyle(): String {
         return prefs.getString(KEY_PLAYLIST_STYLE, "apple_music") ?: "apple_music"
     }
@@ -404,6 +419,7 @@ class PlayerSettingsManager @Inject constructor(
         private const val KEY_TOP_AMBIENT_ENABLED = "top_ambient_enabled"       // 顶部氛围背景开关 Key（默认 true）
         private const val KEY_TOP_AMBIENT_COLOR_ARGB = "top_ambient_color_argb" // 顶部氛围背景色 ARGB 整数值 Key
         private const val KEY_LIQUID_GLASS_OPACITY = "liquid_glass_opacity_level" // 液态玻璃通透度/磨砂调节值 Key（[-1f, 1f]，默认 0f）
+        private const val KEY_PLAYER_FLUID_BACKGROUND_ENABLED = "player_fluid_background_enabled" // 播放页流体背景开关 Key（默认 true）
         private const val KEY_PLAYLIST_STYLE = "playlist_detail_style"          // 歌单详情页样式标识 Key（默认 "apple_music"）
 
         // 4. 通用与高级 Keys
@@ -486,6 +502,9 @@ class PlayerSettingsManager @Inject constructor(
 
         /** 液态玻璃最磨砂档位上限（Tinted）。 */
         const val MAX_LIQUID_GLASS_OPACITY: Float = 1f
+
+        /** 播放页流体背景默认开关状态（默认开启）。 */
+        const val DEFAULT_PLAYER_FLUID_BACKGROUND_ENABLED: Boolean = true
 
         @Volatile
         private var INSTANCE: PlayerSettingsManager? = null
