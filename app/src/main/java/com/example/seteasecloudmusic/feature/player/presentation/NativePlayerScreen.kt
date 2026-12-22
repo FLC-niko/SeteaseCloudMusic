@@ -284,7 +284,76 @@ internal fun NativePlayerContent(
                 .fillMaxSize()
                 .then(if (isQualityPopupMounted) Modifier.layerBackdrop(foregroundBackdrop) else Modifier)
         ) {
-            if (adaptiveWindow.useExpandedPlayer) {
+            when {
+                adaptiveWindow.useAmllTabletPlayer -> {
+                    AmllTabletPlayerContent(
+                        state = playbackState,
+                        lyrics = parsedLyrics,
+                        quality = currentAudioQuality,
+                        onClose = onClose,
+                        artworkAlpha = artworkAlpha,
+                        onArtworkBoundsChanged = onArtworkBoundsChanged,
+                        onPlayPause = {
+                            notifyUserActivity()
+                            onPlayPause()
+                        },
+                        onNext = {
+                            notifyUserActivity()
+                            onNext()
+                        },
+                        onPrevious = {
+                            notifyUserActivity()
+                            onPrevious()
+                        },
+                        onSeek = { posMs ->
+                            notifyUserActivity()
+                            onSeek(posMs)
+                        },
+                        onQuality = {
+                            notifyUserActivity()
+                            if (hasTrack && !isLocalTrack) showQualitySheet = true
+                        },
+                        onQueue = {
+                            notifyUserActivity()
+                            showQueueSheet = true
+                        },
+                        isLyricsLoading = isLyricsLoading,
+                        likedTrackIds = likedTrackIds,
+                        onToggleStar = { trackId ->
+                            notifyUserActivity()
+                            onToggleStar(trackId)
+                        },
+                        onToggleMode = {
+                            notifyUserActivity()
+                            onToggleMode()
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        isLyricsPage = currentPage == NativePlayerPage.LYRIC,
+                        onToggleLyrics = {
+                            notifyUserActivity()
+                            currentPage = if (currentPage == NativePlayerPage.LYRIC) NativePlayerPage.ALBUM else NativePlayerPage.LYRIC
+                        },
+                        onMore = {
+                            notifyUserActivity()
+                            showMoreSheet = true
+                        },
+                        onQualityBadgeBoundsChanged = { qualityBadgeBoundsInRoot = it },
+                        lyricsControlsVisible = lyricsControlsVisible,
+                        onToggleLyricsControls = {
+                            interactionTick++
+                            lyricsControlsVisible = !lyricsControlsVisible
+                        },
+                        onUserActivity = notifyUserActivity,
+                        contentAlpha = contentAlpha,
+                        onArtworkCornerRadiusChanged = onArtworkCornerRadiusChanged,
+                        onArtworkShadowChanged = onArtworkShadowChanged,
+                        onArtworkTrackTopChanged = onArtworkTrackTopChanged,
+                        onGrabberDragStart = onGrabberDragStart,
+                        onGrabberDragDelta = onGrabberDragDelta,
+                        onGrabberDragEnd = onGrabberDragEnd
+                    )
+                }
+                adaptiveWindow.useExpandedPlayer -> {
                 ExpandedNativePlayerContent(
                     state = playbackState,
                     lyrics = parsedLyrics,
@@ -351,7 +420,8 @@ internal fun NativePlayerContent(
                     onGrabberDragDelta = onGrabberDragDelta,
                     onGrabberDragEnd = onGrabberDragEnd
                 )
-            } else {
+            }
+                else -> {
 
     val activeLineIndex = remember(parsedLyrics, currentPosition) {
         if (parsedLyrics.lines.isEmpty()) {
@@ -777,6 +847,7 @@ internal fun NativePlayerContent(
                     )
                 }
             }
+        }
         }
         }
         }

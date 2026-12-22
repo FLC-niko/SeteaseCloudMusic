@@ -421,6 +421,12 @@ private fun buildLyricDisplayItems(lines: List<LyricLine>): List<LyricDisplayIte
     return result
 }
 
+internal fun computeCenteredLyricScrollOffsetPx(
+    topPaddingPx: Int,
+    anchorOffsetPx: Int,
+    itemHeightPx: Int
+): Int = topPaddingPx - anchorOffsetPx + itemHeightPx / 2
+
 /**
  * 逐字歌词滚动列表：
  * - 逐字横向扫光、字体上浮缓动与长音辉光（非逐字整行歌词不启用辉光）
@@ -442,7 +448,10 @@ fun LyricsColumn(
     anchorTopDp: Dp = 58.dp,
     topPaddingDp: Dp = 62.dp,
     topFadeDp: Dp = 54.dp,
-    mainFontSizeSp: Float = 30f
+    mainFontSizeSp: Float = 30f,
+    horizontalPaddingDp: Dp = 28.dp,
+    bottomFadeDp: Dp? = null,
+    alignActiveLineToCenter: Boolean = false
 ) {
     val smoothTimeState = rememberSmoothPlaybackTimeState(
         positionMs = currentTimeMs,
@@ -520,12 +529,20 @@ fun LyricsColumn(
             )
         }
 
-        // 当前高亮行锚定在视口顶部下方指定距离处
+        // 当前高亮行锚定在视口顶部下方指定距离处（居中模式下扣除 contentPadding.top 避免双倍偏移）
         val anchorOffsetPx = with(density) { anchorTopDp.roundToPx() }
+        val topPaddingPx = with(density) { topPaddingDp.roundToPx() }
+        val fallbackStepPx = with(density) { 64.dp.toPx() }
         val initialIndex = remember { activeItemIndex.coerceAtLeast(0) }
         val listState = rememberLazyListState(
             initialFirstVisibleItemIndex = initialIndex,
-            initialFirstVisibleItemScrollOffset = if (initialIndex > 0) -anchorOffsetPx else 0
+            initialFirstVisibleItemScrollOffset = if (alignActiveLineToCenter) {
+                computeCenteredLyricScrollOffsetPx(topPaddingPx, anchorOffsetPx, fallbackStepPx.roundToInt())
+            } else if (initialIndex > 0) {
+                -anchorOffsetPx
+            } else {
+                0
+            }
         )
         val measurer = rememberTextMeasurer(cacheSize = 768)
 
@@ -558,16 +575,22 @@ fun LyricsColumn(
             }
         }
 
-        val measuredItemHeights = remember(displayItems, screenWidthDp, density.fontScale) {
+        val measuredItemHeights = remember(displayItems, screenWidthDp, density.fontScale, horizontalPaddingDp, mainFontSizeSp) {
             mutableStateMapOf<Int, Int>()
         }
         val scrollResidual = remember { Animatable(0f) }
         var hasPositionedInitially by remember(displayItems) { mutableStateOf(false) }
+        val activeItemMeasuredHeight = measuredItemHeights[activeItemIndex]
 
-        LaunchedEffect(activeItemIndex, manualBrowseActive, displayItems, screenWidthDp) {
+        LaunchedEffect(activeItemIndex, manualBrowseActive, displayItems, screenWidthDp, anchorOffsetPx, topPaddingPx, alignActiveLineToCenter, activeItemMeasuredHeight) {
             if (manualBrowseActive || activeItemIndex !in displayItems.indices) return@LaunchedEffect
 
-            val targetScrollOffset = -anchorOffsetPx
+            val targetScrollOffset = if (alignActiveLineToCenter) {
+                val activeH = activeItemMeasuredHeight ?: fallbackStepPx.roundToInt()
+                computeCenteredLyricScrollOffsetPx(topPaddingPx, anchorOffsetPx, activeH)
+            } else {
+                -anchorOffsetPx
+            }
             if (!hasPositionedInitially) {
                 hasPositionedInitially = true
                 scrollResidual.snapTo(0f)
@@ -577,7 +600,6 @@ fun LyricsColumn(
                 return@LaunchedEffect
             }
 
-            val fallbackStep = with(density) { 64.dp.toPx() }
             val prevResidual = scrollResidual.value
             val beforeTargetY = listState.layoutInfo.visibleItemsInfo
                 .firstOrNull { it.index == activeItemIndex }
@@ -587,7 +609,7 @@ fun LyricsColumn(
                 from = listState.firstVisibleItemIndex,
                 to = activeItemIndex,
                 measured = measuredItemHeights,
-                fallbackStep = fallbackStep
+                fallbackStep = fallbackStepPx
             ) + (targetScrollOffset - listState.firstVisibleItemScrollOffset)
 
             // 跨行距离超过 420dp 时直接跳转定位，近距离切行执行带阻尼的残差平滑滚动
@@ -625,11 +647,13 @@ fun LyricsColumn(
         // 顶部留白与底部 60% 视口留白（确保末尾歌词可滚至顶部锚点）
         val topPadding = topPaddingDp
         val bottomPadding = with(density) { (maxHeight.toPx() * 0.60f).toDp() }
-        val contentWidthPx = with(density) { (maxWidth - 58.dp).coerceAtLeast(1.dp).roundToPx() }
+        val contentWidthPx = with(density) {
+            (maxWidth - horizontalPaddingDp * 2 - 2.dp).coerceAtLeast(1.dp).roundToPx()
+        }
 
         // 上下边缘 DstIn 渐隐遮罩高度（控制栏显示时底部渐隐区略高）
         val topFadePx = with(density) { topFadeDp.toPx() }
-        val bottomFadePx = with(density) { (if (controlsVisible) 66.dp else 56.dp).toPx() }
+        val bottomFadePx = with(density) { (bottomFadeDp ?: if (controlsVisible) 66.dp else 56.dp).toPx() }
 
         Box(
             modifier = Modifier
@@ -685,6 +709,7 @@ fun LyricsColumn(
                                     startTimeMs = item.startTime,
                                     endTimeMs = item.endTime,
                                     smoothTimeProvider = smoothTimeProvider,
+                                    horizontalPaddingDp = horizontalPaddingDp,
                                     onMeasured = { h -> measuredItemHeights[itemIdx] = h }
                                 )
                             }
@@ -702,6 +727,7 @@ fun LyricsColumn(
                                 mainStyle = mainStyle,
                                 bgStyle = bgStyle,
                                 contentWidthPx = contentWidthPx,
+                                horizontalPaddingDp = horizontalPaddingDp,
                                 onMeasured = { h -> measuredItemHeights[itemIdx] = h },
                                 onClick = {
                                     onUserActivity?.invoke()
@@ -726,6 +752,7 @@ private fun AmllInterludeDots(
     startTimeMs: Int,
     endTimeMs: Int,
     smoothTimeProvider: () -> Float,
+    horizontalPaddingDp: Dp = 28.dp,
     onMeasured: (Int) -> Unit
 ) {
     val duration = (endTimeMs - startTimeMs).coerceAtLeast(1).toFloat()
@@ -756,7 +783,7 @@ private fun AmllInterludeDots(
                     placeable.place(0, 0)
                 }
             }
-            .padding(horizontal = 28.dp, vertical = 14.dp),
+            .padding(horizontal = horizontalPaddingDp, vertical = 14.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         Canvas(
@@ -1020,6 +1047,7 @@ private fun AmllVocalGroupItem(
     mainStyle: TextStyle,
     bgStyle: TextStyle,
     contentWidthPx: Int,
+    horizontalPaddingDp: Dp = 28.dp,
     onMeasured: (Int) -> Unit,
     onClick: () -> Unit
 ) {
@@ -1111,7 +1139,7 @@ private fun AmllVocalGroupItem(
                     placeable.place(0, 0)
                 }
             }
-            .padding(horizontal = 28.dp, vertical = 13.dp)
+            .padding(horizontal = horizontalPaddingDp, vertical = 13.dp)
             .graphicsLayer {
                 alpha = animatedAlphaState.value
                 val scaleVal = animatedScaleState.value

@@ -213,26 +213,28 @@ class AdaptiveLayoutsTest {
                         assertTrue("All playback actions must stay below the tabletop fold", minOf(controls.top, caption.top) >= info.separatingFold!!.bottom - 1f)
                     }
                 }
-                if (info.useExpandedPlayer) compose.onNodeWithContentDescription("待播清单").performScrollTo().assertIsDisplayed()
+                val needsScroll = info.useExpandedPlayer && !info.useAmllTabletPlayer
+                if (needsScroll) compose.onNodeWithContentDescription("待播清单").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithContentDescription("待播清单").performClick()
                 compose.onNodeWithText("播放列表").assertExists()
                 if (windowInfo?.isRegularWidth == true || windowInfo?.separatingFold != null) assertAwayFromFold("adaptive_modal_surface")
                 capture("$label-native-queue")
                 androidx.test.espresso.Espresso.pressBack()
-                if (info.useExpandedPlayer) compose.onNodeWithText("Hi-Res", substring = true).performScrollTo().assertIsDisplayed()
+                if (needsScroll) compose.onNodeWithText("Hi-Res", substring = true).performScrollTo().assertIsDisplayed()
                 compose.onNodeWithText("Hi-Res", substring = true).performClick()
                 compose.onNodeWithText("选择播放音质").assertExists()
                 if (windowInfo?.isRegularWidth == true || windowInfo?.separatingFold != null) assertAwayFromFold("adaptive_modal_surface")
                 capture("$label-native-quality")
                 androidx.test.espresso.Espresso.pressBack()
-                if (info.useExpandedPlayer) compose.onNodeWithContentDescription("歌词").performScrollTo().assertIsDisplayed()
+                if (needsScroll) compose.onNodeWithContentDescription("歌词").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithContentDescription("歌词").performClick()
                 compose.waitForIdle()
                 compose.mainClock.advanceTimeBy(1_000L)
                 compose.waitForIdle()
                 if (!info.useExpandedPlayer) {
                     val cover = compose.onNodeWithContentDescription("专辑封面").fetchSemanticsNode().boundsInWindow
-                    assertTrue("Lyrics artwork must finish moving into its compact header", cover.width <= 55f * compose.activity.resources.displayMetrics.density)
+                    val maxHeaderCoverDp = if (info.useAmllTabletPlayer) 98f else 55f
+                    assertTrue("Lyrics artwork must finish moving into its compact header", cover.width <= maxHeaderCoverDp * compose.activity.resources.displayMetrics.density)
                 }
                 capture("$label-native-lyrics")
                 val lyricsState = SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "歌词")
@@ -240,7 +242,9 @@ class AdaptiveLayoutsTest {
                 if (info.useExpandedPlayer) {
                     assertAwayFromFold("player_track_caption")
                     assertAwayFromFold("player_controls")
-                    val bar = compose.onNodeWithTag("player_controls").fetchSemanticsNode().boundsInWindow
+                    val bar = compose.onNodeWithTag(
+                        if (info.useAmllTabletPlayer) "fixture" else "player_controls"
+                    ).fetchSemanticsNode().boundsInWindow
                     val density = compose.activity.resources.displayMetrics.density
                     listOf("歌词", "切换播放模式", "待播清单").forEach { action ->
                         val button = compose.onNodeWithContentDescription(action).assertIsDisplayed().fetchSemanticsNode().boundsInWindow

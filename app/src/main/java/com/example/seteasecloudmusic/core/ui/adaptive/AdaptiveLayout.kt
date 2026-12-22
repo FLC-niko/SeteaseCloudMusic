@@ -46,6 +46,13 @@ data class AdaptiveWindowInfo(
     /** 书本折叠态、桌面半折叠态或宽屏横屏（width >= 600.dp 且横屏）时启用展开式双栏播放器。 */
     val useExpandedPlayer get() = isBook || isTabletop || (isRegularWidth && width > height)
 
+    /**
+     * 是否启用参照 applemusic-like-lyrics (AMLL) 的平板自适应播放器布局：
+     * 双边均 >= 600.dp（平板或展开态大屏）且非折叠半折叠姿态（Book/Tabletop）。
+     * 手机横竖屏（任一边 < 600.dp）保持原有布局不变。
+     */
+    val useAmllTabletPlayer get() = !isBook && !isTabletop && width >= 600.dp && height >= 600.dp
+
     /** 侧边导航栏宽度：宽屏（>= 600.dp）为 84.dp，紧凑横屏为 72.dp。 */
     val sideControlWidth get() = if (isRegularWidth) 84.dp else 72.dp
     val isTabletop get() = separatingFold != null && horizontalFold
