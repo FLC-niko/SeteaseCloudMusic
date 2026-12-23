@@ -14,6 +14,16 @@ import androidx.compose.ui.unit.dp
 import androidx.window.layout.WindowMetricsCalculator
 import kotlin.math.roundToInt
 
+/** 全屏播放页布局模式，由窗口真实宽高唯一确定。 */
+enum class PlayerLayoutMode {
+    /** 竖屏（手机竖屏、折叠外屏、中/大折叠展开竖屏、平板竖屏），内部按屏宽自适应缩放与居中限宽。 */
+    PORTRAIT,
+    /** 大屏横屏（平板横屏、中/大折叠展开横屏），左封面控制 + 右居中对齐歌词。 */
+    TABLET_LANDSCAPE,
+    /** 紧凑横屏（手机横屏 / 矮分屏），对称刘海避让双栏。 */
+    PHONE_LANDSCAPE
+}
+
 /** 当前窗口尺寸与自适应断点信息（独立于子面板约束，例如宽屏下的窄歌词面板）。 */
 @Immutable
 data class AdaptiveWindowInfo(
@@ -30,15 +40,20 @@ data class AdaptiveWindowInfo(
      */
     val useNavigationRail get() = height >= 400.dp && width > height
 
-    /** 宽屏横屏（width >= 600.dp 且横屏）时启用双栏横屏播放器（手机横屏 / 矮分屏等场景）。 */
-    val useExpandedPlayer get() = isRegularWidth && width > height
-
     /**
-     * 是否启用参照 applemusic-like-lyrics (AMLL) 的平板自适应播放器布局：
-     * 短边 >= 540.dp 且长边 >= 600.dp（覆盖平板、大折叠与中折叠展开态横竖屏）。
-     * 手机竖屏与手机横屏（短边 < 540.dp）保持各自布局不变。
+     * 全屏播放页布局模式：
+     * - 大屏/平板及中、大折叠展开横屏（width >= height 且短边 >= 540.dp、长边 >= 600.dp）→ [PlayerLayoutMode.TABLET_LANDSCAPE]
+     * - 手机横屏 / 矮分屏（横屏且宽 >= 600.dp，短边 < 540.dp）→ [PlayerLayoutMode.PHONE_LANDSCAPE]
+     * - 所有竖屏（手机、折叠外屏、中/大折叠展开竖屏、平板竖屏）→ [PlayerLayoutMode.PORTRAIT]
      */
-    val useAmllTabletPlayer get() = minOf(width, height) >= 540.dp && maxOf(width, height) >= 600.dp
+    val playerLayoutMode: PlayerLayoutMode get() = when {
+        width >= height && minOf(width, height) >= 540.dp && maxOf(width, height) >= 600.dp ->
+            PlayerLayoutMode.TABLET_LANDSCAPE
+        width > height && isRegularWidth ->
+            PlayerLayoutMode.PHONE_LANDSCAPE
+        else ->
+            PlayerLayoutMode.PORTRAIT
+    }
 
     /** 侧边导航栏宽度：宽屏（>= 600.dp）为 84.dp，紧凑横屏为 72.dp。 */
     val sideControlWidth get() = if (isRegularWidth) 84.dp else 72.dp

@@ -196,10 +196,11 @@ class AdaptiveLayoutsTest {
             }
             if (name == "native_music") {
                 val info = requireNotNull(windowInfo)
-                val isTwoColumnPlayer = if (info.useAmllTabletPlayer) info.width >= info.height else info.useExpandedPlayer
+                val layoutMode = info.playerLayoutMode
+                val isTwoColumnPlayer = layoutMode != PlayerLayoutMode.PORTRAIT
                 compose.onNodeWithTag(if (isTwoColumnPlayer) "player_two_column" else "player_stacked").assertExists()
                 compose.onNodeWithContentDescription("切换播放模式").assertExists().assertIsEnabled()
-                val needsScroll = info.useExpandedPlayer && !info.useAmllTabletPlayer
+                val needsScroll = layoutMode == PlayerLayoutMode.PHONE_LANDSCAPE
                 if (needsScroll) compose.onNodeWithContentDescription("待播清单").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithContentDescription("待播清单").performClick()
                 compose.onNodeWithText("播放列表").assertExists()
@@ -217,7 +218,7 @@ class AdaptiveLayoutsTest {
                 compose.waitForIdle()
                 if (!isTwoColumnPlayer) {
                     val cover = compose.onNodeWithContentDescription("专辑封面").fetchSemanticsNode().boundsInWindow
-                    val maxHeaderCoverDp = if (info.useAmllTabletPlayer) 98f else 55f
+                    val maxHeaderCoverDp = if (info.width >= 540.dp) 74f else 55f
                     assertTrue("Lyrics artwork must finish moving into its compact header", cover.width <= maxHeaderCoverDp * compose.activity.resources.displayMetrics.density)
                 }
                 capture("$label-native-lyrics")
@@ -225,7 +226,7 @@ class AdaptiveLayoutsTest {
                 compose.onNodeWithTag(if (isTwoColumnPlayer) "player_two_column" else "player_stacked").assert(lyricsState)
                 if (isTwoColumnPlayer) {
                     val bar = compose.onNodeWithTag(
-                        if (info.useAmllTabletPlayer) "fixture" else "player_controls"
+                        if (layoutMode == PlayerLayoutMode.TABLET_LANDSCAPE) "fixture" else "player_controls"
                     ).fetchSemanticsNode().boundsInWindow
                     val density = compose.activity.resources.displayMetrics.density
                     listOf("歌词", "切换播放模式", "待播清单").forEach { action ->
