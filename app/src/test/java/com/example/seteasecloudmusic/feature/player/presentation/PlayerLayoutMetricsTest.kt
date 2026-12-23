@@ -174,4 +174,70 @@ class PlayerLayoutMetricsTest {
         assertTrue(midExtra > 0.08f && midExtra < 0.20f)
         assertEquals(0f, computeCoverExtraScrimAlpha(null), 0.0001f)
     }
+
+    @Test
+    fun lyricScrollSpringAdaptsStiffnessToIntervalInterludeAndSelection() {
+        val fast = computeLyricScrollSpring(intervalMs = 200)
+        val medium = computeLyricScrollSpring(intervalMs = 700)
+        val slow = computeLyricScrollSpring(intervalMs = 1200)
+        val interlude = computeLyricScrollSpring(intervalMs = 400, isInterlude = true)
+        val selected = computeLyricScrollSpring(intervalMs = 2000, isLineSelection = true)
+
+        assertTrue(fast.stiffness > medium.stiffness)
+        assertTrue(medium.stiffness > slow.stiffness)
+        assertTrue(interlude.stiffness < slow.stiffness)
+        assertTrue(selected.stiffness > slow.stiffness)
+    }
+
+    @Test
+    fun lyricWaveDelayStaggersForwardAndBackwardInTravelDirection() {
+        // 向前滚动：当前行与上方立即起步，下方按 42ms 交错递增并有上限
+        assertEquals(0L, computeLyricWaveDelayMs(itemIndex = 2, activeItemIndex = 3, movingBackward = false))
+        assertEquals(0L, computeLyricWaveDelayMs(itemIndex = 3, activeItemIndex = 3, movingBackward = false))
+        assertEquals(42L, computeLyricWaveDelayMs(itemIndex = 4, activeItemIndex = 3, movingBackward = false))
+        assertEquals(84L, computeLyricWaveDelayMs(itemIndex = 5, activeItemIndex = 3, movingBackward = false))
+        assertEquals(336L, computeLyricWaveDelayMs(itemIndex = 20, activeItemIndex = 3, movingBackward = false))
+
+        // 向回滚动：当前行与下方立即起步，上方按 24ms 反向交错
+        assertEquals(0L, computeLyricWaveDelayMs(itemIndex = 4, activeItemIndex = 3, movingBackward = true))
+        assertEquals(0L, computeLyricWaveDelayMs(itemIndex = 3, activeItemIndex = 3, movingBackward = true))
+        assertEquals(24L, computeLyricWaveDelayMs(itemIndex = 2, activeItemIndex = 3, movingBackward = true))
+        assertEquals(48L, computeLyricWaveDelayMs(itemIndex = 1, activeItemIndex = 3, movingBackward = true))
+    }
+
+    @Test
+    fun lineBalancerAcceptsOrphanFixAndSkipsAlreadyBalancedLines() {
+        // 末行孤字（400px + 60px）优化为（240px + 220px）应采纳
+        assertTrue(
+            shouldApplyBalancedLineWidths(
+                originalWidths = floatArrayOf(400f, 60f),
+                candidateWidths = floatArrayOf(240f, 220f)
+            )
+        )
+        // 原本已经比较均衡（380px + 310px）无需重排
+        assertFalse(
+            shouldApplyBalancedLineWidths(
+                originalWidths = floatArrayOf(380f, 310f),
+                candidateWidths = floatArrayOf(350f, 340f)
+            )
+        )
+        // 行数发生变化（2 行变 3 行）拒绝采纳
+        assertFalse(
+            shouldApplyBalancedLineWidths(
+                originalWidths = floatArrayOf(400f, 60f),
+                candidateWidths = floatArrayOf(160f, 160f, 140f)
+            )
+        )
+    }
+
+    @Test
+    fun exactViewportJumpPrefersTargetThenNearestSharedItem() {
+        val before = mapOf(2 to 100, 3 to 220, 4 to 340)
+        val after = mapOf(3 to 100, 4 to 220, 5 to 340)
+        assertEquals(120f, computeExactViewportJumpPx(before, after, preferredIndex = 3, fallbackDelta = 999f), 0.01f)
+        // 目标行 5 滚动前不在视口内时，自动借用共同可见行 4 计算精确滚动量
+        assertEquals(120f, computeExactViewportJumpPx(before, after, preferredIndex = 5, fallbackDelta = 999f), 0.01f)
+        // 完全无重叠时才回退估算值
+        assertEquals(500f, computeExactViewportJumpPx(mapOf(0 to 0), mapOf(20 to 0), preferredIndex = 20, fallbackDelta = 500f), 0.01f)
+    }
 }

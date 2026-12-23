@@ -5,6 +5,7 @@ import com.example.seteasecloudmusic.core.lyric.Lyrics
 import com.example.seteasecloudmusic.core.lyric.LyricSource
 import com.example.seteasecloudmusic.core.lyric.LyricWord
 import com.example.seteasecloudmusic.core.lyric.ParsedLyrics
+import com.example.seteasecloudmusic.feature.player.data.parser.LyricDuetDetector
 
 /** 轻量歌词解析工具，用于从 [Lyrics] 领域模型直接解析 YRC 或 LRC 歌词及翻译。 */
 object LyricParser {
@@ -20,15 +21,15 @@ object LyricParser {
 
         // 1. 优先解析 YRC 逐字歌词
         val yrcLyric = response.yrc?.lyric
+        val lrcLyric = response.lrc?.lyric
         if (!yrcLyric.isNullOrBlank()) {
-            val yrcParsed = parseYrcString(yrcLyric, response.tlyric?.lyric)
+            val yrcParsed = parseYrcString(yrcLyric, response.tlyric?.lyric, lrcLyric)
             if (yrcParsed.lines.isNotEmpty()) {
                 return yrcParsed
             }
         }
 
         // 2. 降级解析 LRC 逐行歌词
-        val lrcLyric = response.lrc?.lyric
         if (!lrcLyric.isNullOrBlank()) {
             return parseLrcString(lrcLyric, response.tlyric?.lyric)
         }
@@ -36,7 +37,7 @@ object LyricParser {
         return ParsedLyrics(emptyList(), false, LyricSource.NONE)
     }
 
-    private fun parseYrcString(yrc: String, tlyric: String?): ParsedLyrics {
+    private fun parseYrcString(yrc: String, tlyric: String?, rawLrcForRoles: String?): ParsedLyrics {
         val transMap = parseTranslationMap(tlyric)
         val lines = mutableListOf<LyricLine>()
 
@@ -72,7 +73,8 @@ object LyricParser {
             )
         }
 
-        return ParsedLyrics(lines, hasWordTiming = true, source = LyricSource.YRC)
+        val duetLines = LyricDuetDetector.applyDuetDetection(lines, rawLrcForRoles = rawLrcForRoles)
+        return ParsedLyrics(duetLines, hasWordTiming = true, source = LyricSource.YRC)
     }
 
     private fun parseLrcString(lrc: String, tlyric: String?): ParsedLyrics {
@@ -113,7 +115,8 @@ object LyricParser {
             )
         }
 
-        return ParsedLyrics(lines, hasWordTiming = false, source = LyricSource.LRC)
+        val duetLines = LyricDuetDetector.applyDuetDetection(lines, rawLrcForRoles = lrc)
+        return ParsedLyrics(duetLines, hasWordTiming = false, source = LyricSource.LRC)
     }
 
     private fun parseTranslationMap(tlyric: String?): Map<Int, String> {

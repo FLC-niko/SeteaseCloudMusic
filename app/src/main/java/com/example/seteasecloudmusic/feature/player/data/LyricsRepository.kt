@@ -3,6 +3,7 @@ package com.example.seteasecloudmusic.feature.player.data
 import android.util.LruCache
 import com.example.seteasecloudmusic.core.common.runCatchingCancellable
 import com.example.seteasecloudmusic.feature.player.data.parser.LrcParser
+import com.example.seteasecloudmusic.feature.player.data.parser.LyricDuetDetector
 import com.example.seteasecloudmusic.feature.player.data.parser.TtmlParser
 import com.example.seteasecloudmusic.feature.player.data.parser.YrcParser
 import com.example.seteasecloudmusic.core.lyric.LyricSource
@@ -117,8 +118,10 @@ class LyricsRepository @Inject constructor(
             val romalrc = response.romalrc?.lyric
 
             val yrcText = response.yrc?.lyric
+            val lrcText = response.lrc?.lyric
             if (!yrcText.isNullOrBlank()) {
-                val lines = YrcParser.parse(yrcText, tlyricText = tlyric, romalrcText = romalrc)
+                val rawLines = YrcParser.parse(yrcText, tlyricText = tlyric, romalrcText = romalrc)
+                val lines = LyricDuetDetector.applyDuetDetection(rawLines, rawLrcForRoles = lrcText)
                 if (lines.isNotEmpty()) {
                     return@runCatchingCancellable ParsedLyrics(
                         lines = lines,
@@ -128,9 +131,9 @@ class LyricsRepository @Inject constructor(
                 }
             }
 
-            val lrcText = response.lrc?.lyric
             if (!lrcText.isNullOrBlank()) {
-                val lines = LrcParser.parse(lrcText, tlyricText = tlyric, romalrcText = romalrc)
+                val rawLines = LrcParser.parse(lrcText, tlyricText = tlyric, romalrcText = romalrc)
+                val lines = LyricDuetDetector.applyDuetDetection(rawLines, rawLrcForRoles = lrcText)
                 if (lines.isNotEmpty()) {
                     return@runCatchingCancellable ParsedLyrics(
                         lines = lines,
@@ -154,11 +157,12 @@ class LyricsRepository @Inject constructor(
             val lrcText = response.lrc?.lyric
                 ?: tlyric
                 ?: throw IllegalStateException("No lyrics found")
-            val lines = LrcParser.parse(
+            val rawLines = LrcParser.parse(
                 lrcText = lrcText,
                 tlyricText = if (response.lrc?.lyric != null) tlyric else null,
                 romalrcText = romalrc
             )
+            val lines = LyricDuetDetector.applyDuetDetection(rawLines, rawLrcForRoles = lrcText)
             if (lines.isEmpty()) throw IllegalStateException("No lyrics found")
             ParsedLyrics(
                 lines = lines,

@@ -2,9 +2,11 @@ package com.example.seteasecloudmusic.feature.player.presentation
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -44,6 +46,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -84,8 +87,12 @@ import com.example.seteasecloudmusic.core.common.runCatchingCancellable
 import com.example.seteasecloudmusic.core.lyric.LyricLine
 import com.example.seteasecloudmusic.core.lyric.LyricWord
 import com.example.seteasecloudmusic.core.lyric.ParsedLyrics
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -439,6 +446,161 @@ internal fun computeLyricEdgeFadeDp(viewportHeightDp: Float, isBottom: Boolean):
     )
 
 /** 非当前歌词行透明度阶梯：压低相邻行亮度，突出当前焦点行（对齐 AMLL 层次对比）。 */
+/**
+ * 计算歌词切行滚动的自适应弹簧物理参数（参考 AMLL `spring.ts` + MeiloX `LyricRowMotion`）：
+ * - 点击跳转选行：果断跟手；
+ * - 间奏 / 长停顿 / 首尾边界：舒缓低刚度；
+ * - 正常连唱：按相邻两句时间间隔（200..1200ms）线性映射刚度（210f → 118f）与阻尼（0.88f → 0.93f）。
+ */
+internal fun computeLyricScrollSpring(
+    intervalMs: Int?,
+    isInterlude: Boolean = false,
+    isLineSelection: Boolean = false
+): SpringSpec<Float> {
+    if (isLineSelection) {
+        return spring(dampingRatio = 0.94f, stiffness = 185f, visibilityThreshold = 0.5f)
+    }
+    if (isInterlude || intervalMs == null || intervalMs > 1800) {
+        return spring(dampingRatio = 0.94f, stiffness = 105f, visibilityThreshold = 0.5f)
+    }
+    val clamped = intervalMs.coerceIn(200, 1200)
+    val fraction = (clamped - 200f) / 1000f
+    val stiffness = 210f - 92f * fraction
+    val dampingRatio = 0.88f + 0.05f * fraction
+    return spring(dampingRatio = dampingRatio, stiffness = stiffness, visibilityThreshold = 0.5f)
+}
+
+/**
+ * 计算逐行交错波浪滚动中第 [itemIndex] 行的起步延迟（ms）：
+ * - 向前滚动时当前行及其上方立刻起步，下方各行按 `42ms` 步进顺次跟上（上限 `336ms`）；
+ * - 向回滚动时当前行及其下方立刻起步，上方各行按 `24ms` 步进反向跟上（上限 `192ms`）。
+ */
+internal fun computeLyricWaveDelayMs(
+    itemIndex: Int,
+    activeItemIndex: Int,
+    movingBackward: Boolean
+): Long = if (!movingBackward) {
+    if (itemIndex <= activeItemIndex) 0L
+    else ((itemIndex - activeItemIndex) * 42L).coerceAtMost(336L)
+} else {
+    if (itemIndex >= activeItemIndex) 0L
+    else ((activeItemIndex - itemIndex) * 24L).coerceAtMost(192L)
+}
+
+/**
+ * 判定平衡断行候选方案是否应被采用（参考 AMLL `line-balancer`）：
+ * 仅在原始换行存在明显短尾/失衡，且同总行数下的候选方案能显著提升最窄行与最宽行比例时生效。
+ */
+internal fun shouldApplyBalancedLineWidths(
+    originalWidths: FloatArray,
+    candidateWidths: FloatArray
+): Boolean {
+    if (originalWidths.size !in 2..4 || originalWidths.size != candidateWidths.size) return false
+    val origMax = originalWidths.maxOrNull()?.takeIf { it > 1f } ?: return false
+    val origMin = originalWidths.minOrNull() ?: return false
+    val origLast = originalWidths.last()
+    // 原始换行已经比较均衡时直接保持原生排版
+    if (origMin >= origMax * 0.56f && origLast >= origMax * 0.58f) return false
+
+    val candMax = candidateWidths.maxOrNull()?.takeIf { it > 1f } ?: return false
+    val candMin = candidateWidths.minOrNull() ?: return false
+    val candLast = candidateWidths.last()
+    val origRatio = origMin / origMax
+    val candRatio = candMin / candMax
+    return candRatio > origRatio + 0.08f && candLast >= origLast * 1.05f
+}
+
+/**
+ * 计算两帧 `LazyColumn` 可见项快照之间的精确视口滚动位移（px）：
+ * 优先取目标行 [preferredIndex] 的前后位移差，其次取最接近目标行的共同可见项位移差，
+ * 仅当两帧视口完全无重叠时回退至 [fallbackDelta]。
+ */
+internal fun computeExactViewportJumpPx(
+    beforeOffsets: Map<Int, Int>,
+    afterOffsets: Map<Int, Int>,
+    preferredIndex: Int,
+    fallbackDelta: Float
+): Float {
+    val preferredBefore = beforeOffsets[preferredIndex]
+    val preferredAfter = afterOffsets[preferredIndex]
+    if (preferredBefore != null && preferredAfter != null) {
+        return (preferredBefore - preferredAfter).toFloat()
+    }
+    var bestIndex = -1
+    var bestDistance = Int.MAX_VALUE
+    for ((idx, _) in beforeOffsets) {
+        if (idx in afterOffsets) {
+            val dist = abs(idx - preferredIndex)
+            if (dist < bestDistance) {
+                bestDistance = dist
+                bestIndex = idx
+            }
+        }
+    }
+    if (bestIndex >= 0) {
+        return (beforeOffsets.getValue(bestIndex) - afterOffsets.getValue(bestIndex)).toFloat()
+    }
+    return fallbackDelta
+}
+
+/**
+ * 逐行交错波浪弹簧控制器：
+ * 使用 Compose `SnapshotStateMap` 保存每行 `Animatable`，确保每行 `graphicsLayer.translationY`
+ * 即使首次绘制时为 0 也能自动订阅状态更新，并在绘制层 120Hz 驱动波浪弹簧（零重组、无瞬移）。
+ */
+private class LyricWaveMotion(private val scope: CoroutineScope) {
+    private val rowAnims = mutableStateMapOf<Int, Animatable<Float, AnimationVector1D>>()
+    private val rowJobs = HashMap<Int, Job>()
+
+    fun offsetFor(index: Int): Float = rowAnims[index]?.value ?: 0f
+
+    fun clearAll() {
+        rowJobs.values.forEach { it.cancel() }
+        rowJobs.clear()
+        val anims = rowAnims.values.toList()
+        rowAnims.clear()
+        if (anims.isNotEmpty()) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                anims.forEach { it.snapTo(0f) }
+            }
+        }
+    }
+
+    fun startWave(
+        visibleIndices: List<Int>,
+        activeItemIndex: Int,
+        jumpPx: Float,
+        springSpec: SpringSpec<Float>
+    ) {
+        if (visibleIndices.isEmpty() || abs(jumpPx) <= 0.5f) return
+        val movingBackward = jumpPx < 0f
+        for (idx in visibleIndices) {
+            rowJobs.remove(idx)?.cancel()
+            val existing = rowAnims[idx]
+            val startOffset = (existing?.value ?: 0f) + jumpPx
+            val anim = if (existing != null) {
+                existing
+            } else {
+                // 新条目直接以 startOffset 初始化，避免首帧闪现 0f 导致瞬移
+                Animatable(startOffset).also { rowAnims[idx] = it }
+            }
+            val delayMs = computeLyricWaveDelayMs(idx, activeItemIndex, movingBackward)
+            rowJobs[idx] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                if (existing != null) {
+                    anim.snapTo(startOffset)
+                }
+                if (delayMs > 0L) delay(delayMs)
+                anim.animateTo(0f, animationSpec = springSpec)
+            }
+        }
+        // 清理远离视口的非活跃行缓存
+        val staleKeys = rowAnims.keys.filter { key ->
+            abs(key - activeItemIndex) > 24 && rowJobs[key]?.isActive != true
+        }
+        staleKeys.forEach { rowAnims.remove(it) }
+    }
+}
+
 internal fun computeLyricLineTargetAlpha(rel: Int, manualBrowseActive: Boolean): Float =
     if (manualBrowseActive) {
         if (rel == 0) 1.0f else 0.54f
@@ -608,9 +770,24 @@ fun LyricsColumn(
         val measuredItemHeights = remember(displayItems, screenWidthDp, density.fontScale, horizontalPaddingDp, mainFontSizeSp, hasDuetLine) {
             mutableStateMapOf<Int, Int>()
         }
-        val scrollResidual = remember { Animatable(0f) }
+        val waveScope = rememberCoroutineScope()
+        val waveMotion = remember(waveScope) { LyricWaveMotion(waveScope) }
         var hasPositionedInitially by remember(displayItems) { mutableStateOf(false) }
-        val activeItemMeasuredHeight = measuredItemHeights[activeItemIndex]
+        var previousActiveIndex by remember(displayItems) { mutableStateOf(-1) }
+        var pendingLineSelection by remember(displayItems) { mutableStateOf(false) }
+        val activeItemMeasuredHeight = if (alignActiveLineToCenter) measuredItemHeights[activeItemIndex] else null
+
+        LaunchedEffect(displayItems) {
+            waveMotion.clearAll()
+        }
+
+        LaunchedEffect(manualBrowseActive) {
+            if (manualBrowseActive) {
+                waveMotion.clearAll()
+            }
+        }
+
+        val maxSmoothWaveJumpPx = with(density) { max(maxHeight.toPx() * 1.25f, 720.dp.toPx()) }
 
         LaunchedEffect(activeItemIndex, manualBrowseActive, displayItems, screenWidthDp, anchorOffsetPx, topPaddingPx, alignActiveLineToCenter, activeItemMeasuredHeight) {
             if (manualBrowseActive || activeItemIndex !in displayItems.indices) return@LaunchedEffect
@@ -623,17 +800,21 @@ fun LyricsColumn(
             }
             if (!hasPositionedInitially) {
                 hasPositionedInitially = true
-                scrollResidual.snapTo(0f)
+                previousActiveIndex = activeItemIndex
+                pendingLineSelection = false
+                waveMotion.clearAll()
                 runCatchingCancellable {
                     listState.scrollToItem(activeItemIndex, scrollOffset = targetScrollOffset)
                 }
                 return@LaunchedEffect
             }
 
-            val prevResidual = scrollResidual.value
-            val beforeTargetY = listState.layoutInfo.visibleItemsInfo
-                .firstOrNull { it.index == activeItemIndex }
-                ?.offset
+            val isSelection = pendingLineSelection
+            pendingLineSelection = false
+            val prevIdx = previousActiveIndex
+            previousActiveIndex = activeItemIndex
+
+            val beforeOffsets = listState.layoutInfo.visibleItemsInfo.associate { it.index to it.offset }
 
             val estimatedDelta = estimateScrollDelta(
                 from = listState.firstVisibleItemIndex,
@@ -642,9 +823,9 @@ fun LyricsColumn(
                 fallbackStep = fallbackStepPx
             ) + (targetScrollOffset - listState.firstVisibleItemScrollOffset)
 
-            // 跨行距离超过 420dp 时直接跳转定位，近距离切行执行带阻尼的残差平滑滚动
-            if (abs(estimatedDelta) > with(density) { 420.dp.toPx() }) {
-                scrollResidual.snapTo(0f)
+            // 跨越大段 Seek（超过 1.25 屏）时直接跳转定位，其余切行与可见选行均走逐行交错波浪弹簧滚动
+            if (abs(estimatedDelta) > maxSmoothWaveJumpPx) {
+                waveMotion.clearAll()
                 runCatchingCancellable {
                     listState.scrollToItem(activeItemIndex, scrollOffset = targetScrollOffset)
                 }
@@ -652,24 +833,49 @@ fun LyricsColumn(
                 runCatchingCancellable {
                     listState.scrollToItem(activeItemIndex, scrollOffset = targetScrollOffset)
                 }
-                val afterTargetY = listState.layoutInfo.visibleItemsInfo
-                    .firstOrNull { it.index == activeItemIndex }
-                    ?.offset
-                val exactJump = if (beforeTargetY != null && afterTargetY != null) {
-                    (beforeTargetY - afterTargetY).toFloat()
-                } else {
-                    estimatedDelta
-                }
-                val startResidual = prevResidual + exactJump
-                if (abs(startResidual) > 0.5f) {
-                    scrollResidual.snapTo(startResidual)
-                    // 切行滚动弹簧（高阻尼 0.92f 抑制过冲，低刚度 135f 保持柔和跟进）
-                    scrollResidual.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 135f)
+                val afterOffsets = listState.layoutInfo.visibleItemsInfo.associate { it.index to it.offset }
+                val exactJump = computeExactViewportJumpPx(
+                    beforeOffsets = beforeOffsets,
+                    afterOffsets = afterOffsets,
+                    preferredIndex = activeItemIndex,
+                    fallbackDelta = estimatedDelta
+                )
+                if (abs(exactJump) > 0.5f) {
+                    val minVisible = minOf(
+                        beforeOffsets.keys.minOrNull() ?: activeItemIndex,
+                        afterOffsets.keys.minOrNull() ?: activeItemIndex
+                    ).coerceAtLeast(0)
+                    val maxVisible = maxOf(
+                        beforeOffsets.keys.maxOrNull() ?: activeItemIndex,
+                        afterOffsets.keys.maxOrNull() ?: activeItemIndex
+                    ).coerceAtMost(displayItems.lastIndex)
+                    val waveIndices = ((minVisible - 2).coerceAtLeast(0)..(maxVisible + 3).coerceAtMost(displayItems.lastIndex)).toList()
+
+                    val activeItem = displayItems[activeItemIndex]
+                    val prevItem = displayItems.getOrNull(prevIdx)
+                    val intervalMs = if (prevIdx >= 0 && activeItemIndex == prevIdx + 1 && prevItem != null) {
+                        val prevEnd = when (prevItem) {
+                            is LyricDisplayItem.VocalGroup -> prevItem.mainLine.endTime
+                            is LyricDisplayItem.Interlude -> prevItem.endTime
+                        }
+                        val nextStart = when (activeItem) {
+                            is LyricDisplayItem.VocalGroup -> activeItem.mainLine.startTime
+                            is LyricDisplayItem.Interlude -> activeItem.startTime
+                        }
+                        (nextStart - prevEnd).coerceAtLeast(0)
+                    } else null
+
+                    val rowSpring = computeLyricScrollSpring(
+                        intervalMs = intervalMs,
+                        isInterlude = activeItem is LyricDisplayItem.Interlude,
+                        isLineSelection = isSelection
                     )
-                } else {
-                    scrollResidual.snapTo(0f)
+                    waveMotion.startWave(
+                        visibleIndices = waveIndices,
+                        activeItemIndex = activeItemIndex,
+                        jumpPx = exactJump,
+                        springSpec = rowSpring
+                    )
                 }
             }
         }
@@ -717,7 +923,7 @@ fun LyricsColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationY = scrollResidual.value + entryTranslationY()
+                        translationY = entryTranslationY()
                     },
                 contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding)
             ) {
@@ -725,6 +931,9 @@ fun LyricsColumn(
                     items = displayItems,
                     key = { _, item -> item.key }
                 ) { itemIdx, item ->
+                    val rowWaveModifier = Modifier.graphicsLayer {
+                        translationY = waveMotion.offsetFor(itemIdx)
+                    }
                     when (item) {
                         is LyricDisplayItem.Interlude -> {
                             val showDots by remember(item, smoothTimeState) {
@@ -737,7 +946,8 @@ fun LyricsColumn(
                             AnimatedVisibility(
                                 visible = showDots,
                                 enter = fadeIn(tween(260)) + expandVertically(spring(stiffness = Spring.StiffnessMediumLow)),
-                                exit = fadeOut(tween(220)) + shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow))
+                                exit = fadeOut(tween(220)) + shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)),
+                                modifier = rowWaveModifier
                             ) {
                                 AmllInterludeDots(
                                     startTimeMs = item.startTime,
@@ -763,6 +973,7 @@ fun LyricsColumn(
                                 contentWidthPx = lineContentWidthPx,
                                 horizontalPaddingDp = horizontalPaddingDp,
                                 duetOppositePaddingDp = duetOppositePaddingDp,
+                                rowWaveModifier = rowWaveModifier,
                                 onMeasured = { h -> measuredItemHeights[itemIdx] = h },
                                 onClick = {
                                     onUserActivity?.invoke()
@@ -770,6 +981,7 @@ fun LyricsColumn(
                                         onToggleControls()
                                     } else {
                                         manualBrowseActive = false
+                                        pendingLineSelection = true
                                         onLineClick?.invoke(item.mainLine.startTime)
                                     }
                                 }
@@ -872,8 +1084,80 @@ private data class PreparedLyricLineLayout(
     val segments: List<PositionedWordSegment>,
     val isWordTimed: Boolean,
     val widthPx: Int,
-    val heightPx: Int
+    val heightPx: Int,
+    val layoutOffsetX: Float = 0f
 )
+
+private fun measureBalancedLyricLayout(
+    fullText: String,
+    alignedStyle: TextStyle,
+    measurer: TextMeasurer,
+    maxWidthPx: Int,
+    isDuet: Boolean
+): Pair<TextLayoutResult, Float> {
+    val rawLayout = measurer.measure(
+        text = AnnotatedString(fullText),
+        style = alignedStyle,
+        constraints = Constraints(minWidth = maxWidthPx, maxWidth = maxWidthPx),
+        overflow = TextOverflow.Clip
+    )
+    val targetLineCount = rawLayout.lineCount
+    if (targetLineCount !in 2..4 || maxWidthPx < 160) {
+        return rawLayout to 0f
+    }
+
+    val origWidths = FloatArray(targetLineCount) { lineIdx ->
+        (rawLayout.getLineRight(lineIdx) - rawLayout.getLineLeft(lineIdx)).coerceAtLeast(0f)
+    }
+    val origMax = origWidths.maxOrNull() ?: return rawLayout to 0f
+    val origMin = origWidths.minOrNull() ?: return rawLayout to 0f
+    if (origMax <= 1f || (origMin >= origMax * 0.56f && origWidths.last() >= origMax * 0.58f)) {
+        return rawLayout to 0f
+    }
+
+    // 5 次二分查找保持相同总行数的最紧凑行宽，均衡上下行字数、避免末行掉 1~2 个孤字
+    val totalWidth = origWidths.sum()
+    var lo = (totalWidth / targetLineCount).roundToInt().coerceIn(maxWidthPx / 2, maxWidthPx)
+    var hi = maxWidthPx
+    var bestWidth = maxWidthPx
+    repeat(5) {
+        if (lo > hi) return@repeat
+        val mid = (lo + hi) / 2
+        val probe = measurer.measure(
+            text = AnnotatedString(fullText),
+            style = alignedStyle,
+            constraints = Constraints(maxWidth = mid),
+            overflow = TextOverflow.Clip
+        )
+        if (probe.lineCount <= targetLineCount) {
+            bestWidth = mid
+            hi = mid - 1
+        } else {
+            lo = mid + 1
+        }
+    }
+
+    val balancedWidth = (bestWidth + 4).coerceAtMost(maxWidthPx)
+    if (balancedWidth >= maxWidthPx - 8) return rawLayout to 0f
+
+    val candidate = measurer.measure(
+        text = AnnotatedString(fullText),
+        style = alignedStyle,
+        constraints = Constraints(minWidth = balancedWidth, maxWidth = balancedWidth),
+        overflow = TextOverflow.Clip
+    )
+    if (candidate.lineCount != targetLineCount) return rawLayout to 0f
+
+    val candWidths = FloatArray(targetLineCount) { lineIdx ->
+        (candidate.getLineRight(lineIdx) - candidate.getLineLeft(lineIdx)).coerceAtLeast(0f)
+    }
+    if (!shouldApplyBalancedLineWidths(origWidths, candWidths)) {
+        return rawLayout to 0f
+    }
+
+    val offsetX = if (isDuet) (maxWidthPx - candidate.size.width).coerceAtLeast(0).toFloat() else 0f
+    return candidate to offsetX
+}
 
 private fun prepareLyricLineLayout(
     line: LyricLine,
@@ -890,11 +1174,12 @@ private fun prepareLyricLineLayout(
         color = Color.White,
         textAlign = if (isDuet) TextAlign.End else TextAlign.Start
     )
-    val fullLayout = measurer.measure(
-        text = AnnotatedString(fullText),
-        style = alignedStyle,
-        constraints = Constraints(minWidth = maxWidthPx, maxWidth = maxWidthPx),
-        overflow = TextOverflow.Clip
+    val (fullLayout, layoutOffsetX) = measureBalancedLyricLayout(
+        fullText = fullText,
+        alignedStyle = alignedStyle,
+        measurer = measurer,
+        maxWidthPx = maxWidthPx,
+        isDuet = isDuet
     )
 
     val effectiveWordTimed = isLineEffectivelyWordTimed(line, songHasWordTiming)
@@ -904,7 +1189,8 @@ private fun prepareLyricLineLayout(
             segments = emptyList(),
             isWordTimed = false,
             widthPx = fullLayout.size.width,
-            heightPx = fullLayout.size.height
+            heightPx = fullLayout.size.height,
+            layoutOffsetX = layoutOffsetX
         )
     }
 
@@ -915,7 +1201,8 @@ private fun prepareLyricLineLayout(
             segments = emptyList(),
             isWordTimed = false,
             widthPx = fullLayout.size.width,
-            heightPx = fullLayout.size.height
+            heightPx = fullLayout.size.height,
+            layoutOffsetX = layoutOffsetX
         )
     }
 
@@ -1029,7 +1316,7 @@ private fun prepareLyricLineLayout(
                     groupWord = vGroup.mergedWord,
                     syllableSpans = spans,
                     layout = segLayout,
-                    xLeft = xLeft,
+                    xLeft = xLeft + layoutOffsetX,
                     yTop = yTop,
                     shouldEmphasize = emphasize,
                     emphasizeParams = empParams
@@ -1043,7 +1330,8 @@ private fun prepareLyricLineLayout(
         segments = segments,
         isWordTimed = segments.isNotEmpty(),
         widthPx = fullLayout.size.width,
-        heightPx = fullLayout.size.height
+        heightPx = fullLayout.size.height,
+        layoutOffsetX = layoutOffsetX
     )
 }
 
@@ -1084,6 +1372,7 @@ private fun AmllVocalGroupItem(
     contentWidthPx: Int,
     horizontalPaddingDp: Dp = 24.dp,
     duetOppositePaddingDp: Dp = 0.dp,
+    rowWaveModifier: Modifier = Modifier,
     onMeasured: (Int) -> Unit,
     onClick: () -> Unit
 ) {
@@ -1152,6 +1441,7 @@ private fun AmllVocalGroupItem(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(rowWaveModifier)
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
                 val totalH = placeable.height
@@ -1262,7 +1552,7 @@ private fun AmllRenderedLyricLine(
             drawText(
                 textLayoutResult = prepared.fullLayout,
                 color = Color.White.copy(alpha = alpha),
-                topLeft = Offset.Zero
+                topLeft = Offset(prepared.layoutOffsetX, 0f)
             )
             return@Canvas
         }
