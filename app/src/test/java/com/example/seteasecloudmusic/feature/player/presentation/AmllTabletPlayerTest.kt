@@ -57,7 +57,7 @@ class AmllTabletPlayerTest {
         val m = computeAmllVerticalMetrics(widthDp = 800f, heightDp = 1280f)
         assertEquals(48f, m.sidePaddingDp, 0.01f)
         assertEquals(96f, m.smallCoverSizeDp, 0.01f)
-        assertEquals(0.10f, m.lyricAlignFraction, 0.001f)
+        assertEquals(0.22f, m.lyricAlignFraction, 0.001f)
         assertEquals(20f, m.bigInfoVerticalPaddingDp, 0.01f)
         assertEquals(28f, m.volumeBottomPaddingDp, 0.01f)
         assertTrue(m.lyricFontSizeSp in 30f..44f)
@@ -87,5 +87,42 @@ class AmllTabletPlayerTest {
         )
         assertEquals(60, multiOffset)
         assertEquals(250, (250 - multiOffset) + 120 / 2)
+    }
+
+    @Test
+    fun duetOppositePaddingAppliesFifteenPercentOnlyWhenDuetExists() {
+        assertEquals(0f, computeDuetOppositePaddingDp(maxWidthDp = 393f, hasDuetLine = false), 0.001f)
+        assertEquals(393f * 0.15f, computeDuetOppositePaddingDp(maxWidthDp = 393f, hasDuetLine = true), 0.001f)
+        assertEquals(700f * 0.15f, computeDuetOppositePaddingDp(maxWidthDp = 700f, hasDuetLine = true), 0.001f)
+    }
+
+    @Test
+    fun lyricEdgeFadeScalesAtTenPercentWithSafeClamps() {
+        assertEquals(24f, computeLyricEdgeFadeDp(180f, isBottom = false), 0.001f)
+        assertEquals(46.2f, computeLyricEdgeFadeDp(462f, isBottom = false), 0.001f)
+        assertEquals(72f, computeLyricEdgeFadeDp(1000f, isBottom = false), 0.001f)
+        assertEquals(28f, computeLyricEdgeFadeDp(200f, isBottom = true), 0.001f)
+        assertEquals(46.2f, computeLyricEdgeFadeDp(462f, isBottom = true), 0.001f)
+        assertEquals(84f, computeLyricEdgeFadeDp(1200f, isBottom = true), 0.001f)
+    }
+
+    @Test
+    fun lyricLineTargetAlphaMatchesFocusHierarchy() {
+        assertEquals(1.0f, computeLyricLineTargetAlpha(0, manualBrowseActive = false), 0.001f)
+        assertEquals(0.22f, computeLyricLineTargetAlpha(-1, manualBrowseActive = false), 0.001f)
+        assertEquals(0.14f, computeLyricLineTargetAlpha(-2, manualBrowseActive = false), 0.001f)
+        assertEquals(0.32f, computeLyricLineTargetAlpha(1, manualBrowseActive = false), 0.001f)
+        assertEquals(0.24f, computeLyricLineTargetAlpha(2, manualBrowseActive = false), 0.001f)
+        assertEquals(0.18f, computeLyricLineTargetAlpha(3, manualBrowseActive = false), 0.001f)
+        assertEquals(0.14f, computeLyricLineTargetAlpha(4, manualBrowseActive = false), 0.001f)
+        assertEquals(0.54f, computeLyricLineTargetAlpha(2, manualBrowseActive = true), 0.001f)
+    }
+
+    @Test
+    fun backdropScrimMatchesOriginalGradientStops() {
+        assertEquals(0.14f, computeBackdropScrimBaseAlpha(0f), 0.0001f)
+        assertEquals(0.10f, computeBackdropScrimBaseAlpha(0.45f), 0.0001f)
+        assertEquals(0.24f, computeBackdropScrimBaseAlpha(0.78f), 0.0001f)
+        assertEquals(0.42f, computeBackdropScrimBaseAlpha(1f), 0.0001f)
     }
 }

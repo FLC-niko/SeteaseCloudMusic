@@ -2,8 +2,8 @@ package com.example.seteasecloudmusic.feature.player.presentation
 
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,10 +13,13 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -28,6 +31,53 @@ import com.example.seteasecloudmusic.feature.player.presentation.mesh.MeshGradie
 import com.example.seteasecloudmusic.feature.player.presentation.mesh.runMeshFrames
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+/** 计算纵向压暗渐变在归一化高度 `t`（0..1）处的目标透明度，保持与原 4 段渐变一致。 */
+internal fun computeBackdropScrimBaseAlpha(t: Float): Float {
+    val clamped = t.coerceIn(0f, 1f)
+    return when {
+        clamped <= 0.45f -> 0.14f + (0.10f - 0.14f) * (clamped / 0.45f)
+        clamped <= 0.78f -> 0.10f + (0.24f - 0.10f) * ((clamped - 0.45f) / (0.78f - 0.45f))
+        else -> 0.24f + (0.42f - 0.24f) * ((clamped - 0.78f) / (1.00f - 0.78f))
+    }
+}
+
+/** 参照 AMLL `dither-scrim.tsx`：用 1px 宽带无偏随机抖动的纵向 alpha 位图消除 OLED 8-bit 量化横带。 */
+@Composable
+private fun DitheredVerticalScrim(modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val heightPx = constraints.maxHeight.coerceAtLeast(1)
+        val scrimBitmap = remember(heightPx) {
+            val rows = heightPx.coerceAtMost(4096)
+            val pixels = IntArray(rows)
+            val denom = (rows - 1).coerceAtLeast(1).toFloat()
+            val rng = Random(rows * 31 + 17)
+            for (y in 0 until rows) {
+                val base = computeBackdropScrimBaseAlpha(y / denom)
+                val alphaByte = floor(base * 255f + rng.nextFloat()).toInt().coerceIn(0, 255)
+                pixels[y] = alphaByte shl 24
+            }
+            Bitmap.createBitmap(pixels, 1, rows, Bitmap.Config.ARGB_8888).asImageBitmap()
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    drawImage(
+                        image = scrimBitmap,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(scrimBitmap.width, scrimBitmap.height),
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
+                        filterQuality = FilterQuality.None
+                    )
+                }
+        )
+    }
+}
 
 /**
  * 解析当前是否应驱动流体背景持续流动动画：仅在歌曲播放中且流体背景开关开启时流动；
@@ -159,18 +209,7 @@ fun AppleMusicBackground(
                 }
         )
 
-        // 纵向压暗渐变遮罩，保障白色歌词与底部控制栏的可读性
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.00f to Color.Black.copy(alpha = 0.14f),
-                        0.45f to Color.Black.copy(alpha = 0.10f),
-                        0.78f to Color.Black.copy(alpha = 0.24f),
-                        1.00f to Color.Black.copy(alpha = 0.42f)
-                    )
-                )
-        )
+        // 纵向压暗渐变遮罩（带无偏随机抖动防 8-bit 横带），保障白色歌词与底部控制栏的可读性
+        DitheredVerticalScrim(modifier = Modifier.fillMaxSize())
     }
 }

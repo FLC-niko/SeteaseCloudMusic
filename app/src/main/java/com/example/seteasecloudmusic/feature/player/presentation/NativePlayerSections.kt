@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -70,6 +71,14 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import kotlin.math.roundToInt
 
+/** 播放页长歌名平滑横向跑马灯滚动（短标题保持静止，对齐 AMLL `TextMarquee` 行为）。 */
+internal fun Modifier.playerTitleMarquee(): Modifier = basicMarquee(
+    iterations = Int.MAX_VALUE,
+    repeatDelayMillis = 1600,
+    initialDelayMillis = 1200,
+    velocity = 28.dp
+)
+
 /**
  * 1. 歌词视口层：固定裁切在顶部小封面与底部控制栏之间，内部仅执行垂直位移动画防止遮挡控制栏。
  * 动态进度通过 [lyricsLayerAlpha] 与 [lyricEntryOffsetY] 在 graphicsLayer 阶段延迟读取，避免逐帧重组。
@@ -97,7 +106,7 @@ internal fun BoxScope.NativePlayerLyricViewport(
         modifier = Modifier
             .zIndex(0f)
             .fillMaxSize()
-            .padding(horizontal = horizontalPaddingDp - 28.dp)
+            .padding(horizontal = (horizontalPaddingDp - 24.dp).coerceAtLeast(0.dp))
             .padding(top = lyricViewportTopDp, bottom = lyricsBottomInsetDp)
             .clipToBounds()
             .graphicsLayer {
@@ -123,6 +132,7 @@ internal fun BoxScope.NativePlayerLyricViewport(
                     onToggleControls = onToggleControls,
                     onUserActivity = onUserActivity,
                     entryTranslationY = lyricEntryOffsetY,
+                    horizontalPaddingDp = 24.dp,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -218,8 +228,9 @@ internal fun BoxScope.NativePlayerAlbumInfoSection(
                     lineHeight = 26.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .playerTitleMarquee()
                 )
                 if (isExplicit) {
                     Spacer(modifier = Modifier.width(6.dp))
@@ -343,8 +354,9 @@ internal fun BoxScope.NativePlayerLyricHeaderSection(
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .playerTitleMarquee()
                 )
                 if (isExplicit) {
                     Spacer(modifier = Modifier.width(6.dp))
@@ -503,7 +515,8 @@ internal fun BoxScope.NativePlayerBottomControlsSection(
                     onToggleLyrics = onToggleLyrics,
                     onTogglePlaybackMode = onTogglePlaybackMode,
                     onQueueClick = onQueueClick,
-                    onQualityBadgeBoundsChanged = onQualityBadgeBoundsChanged
+                    onQualityBadgeBoundsChanged = onQualityBadgeBoundsChanged,
+                    horizontalPadding = 24.dp
                 )
             }
         }

@@ -427,6 +427,33 @@ internal fun computeCenteredLyricScrollOffsetPx(
     itemHeightPx: Int
 ): Int = topPaddingPx - anchorOffsetPx + itemHeightPx / 2
 
+/** 存在对唱行时为对向留白 15%（对齐 AMLL `lyric-player.module.css`）。 */
+internal fun computeDuetOppositePaddingDp(maxWidthDp: Float, hasDuetLine: Boolean): Float =
+    if (hasDuetLine) maxWidthDp * 0.15f else 0f
+
+/** 按视口高度 10% 计算歌词上下边缘渐隐高度（对齐 AMLL `mask-image` 比例）。 */
+internal fun computeLyricEdgeFadeDp(viewportHeightDp: Float, isBottom: Boolean): Float =
+    (viewportHeightDp * 0.10f).coerceIn(
+        minimumValue = if (isBottom) 28f else 24f,
+        maximumValue = if (isBottom) 84f else 72f
+    )
+
+/** 非当前歌词行透明度阶梯：压低相邻行亮度，突出当前焦点行（对齐 AMLL 层次对比）。 */
+internal fun computeLyricLineTargetAlpha(rel: Int, manualBrowseActive: Boolean): Float =
+    if (manualBrowseActive) {
+        if (rel == 0) 1.0f else 0.54f
+    } else {
+        when {
+            rel == 0 -> 1.0f
+            rel == -1 -> 0.22f
+            rel <= -2 -> 0.14f
+            rel == 1 -> 0.32f
+            rel == 2 -> 0.24f
+            rel == 3 -> 0.18f
+            else -> 0.14f
+        }
+    }
+
 /**
  * 逐字歌词滚动列表：
  * - 逐字横向扫光、字体上浮缓动与长音辉光（非逐字整行歌词不启用辉光）
@@ -447,9 +474,9 @@ fun LyricsColumn(
     entryTranslationY: () -> Float = { 0f },
     anchorTopDp: Dp = 58.dp,
     topPaddingDp: Dp = 62.dp,
-    topFadeDp: Dp = 54.dp,
+    topFadeDp: Dp? = null,
     mainFontSizeSp: Float = 30f,
-    horizontalPaddingDp: Dp = 28.dp,
+    horizontalPaddingDp: Dp = 24.dp,
     bottomFadeDp: Dp? = null,
     alignActiveLineToCenter: Boolean = false
 ) {
@@ -460,6 +487,9 @@ fun LyricsColumn(
     )
 
     val displayItems = remember(lyrics) { buildLyricDisplayItems(lyrics.lines) }
+    val hasDuetLine = remember(displayItems) {
+        displayItems.any { it is LyricDisplayItem.VocalGroup && it.mainLine.isDuet }
+    }
 
     // 仅在激活歌词项索引变化时驱动列表滚动，避免每帧整页重组
     val activeItemIndex by remember(displayItems, activeLineIndex, smoothTimeState) {
@@ -529,7 +559,7 @@ fun LyricsColumn(
             )
         }
 
-        // 当前高亮行锚定在视口顶部下方指定距离处（居中模式下扣除 contentPadding.top 避免双倍偏移）
+        // 当前高亮行锚定在视口顶部下方指定距离处（居中模式扣除 contentPadding.top 对齐封面中线）
         val anchorOffsetPx = with(density) { anchorTopDp.roundToPx() }
         val topPaddingPx = with(density) { topPaddingDp.roundToPx() }
         val fallbackStepPx = with(density) { 64.dp.toPx() }
@@ -575,7 +605,7 @@ fun LyricsColumn(
             }
         }
 
-        val measuredItemHeights = remember(displayItems, screenWidthDp, density.fontScale, horizontalPaddingDp, mainFontSizeSp) {
+        val measuredItemHeights = remember(displayItems, screenWidthDp, density.fontScale, horizontalPaddingDp, mainFontSizeSp, hasDuetLine) {
             mutableStateMapOf<Int, Int>()
         }
         val scrollResidual = remember { Animatable(0f) }
@@ -647,13 +677,17 @@ fun LyricsColumn(
         // 顶部留白与底部 60% 视口留白（确保末尾歌词可滚至顶部锚点）
         val topPadding = topPaddingDp
         val bottomPadding = with(density) { (maxHeight.toPx() * 0.60f).toDp() }
+        val duetOppositePaddingDp = computeDuetOppositePaddingDp(maxWidth.value, hasDuetLine).dp
+        val duetOppositePaddingPx = with(density) { duetOppositePaddingDp.roundToPx() }
         val contentWidthPx = with(density) {
             (maxWidth - horizontalPaddingDp * 2 - 2.dp).coerceAtLeast(1.dp).roundToPx()
         }
+        val lineContentWidthPx = (contentWidthPx - duetOppositePaddingPx).coerceAtLeast(1)
 
-        // 上下边缘 DstIn 渐隐遮罩高度（控制栏显示时底部渐隐区略高）
-        val topFadePx = with(density) { topFadeDp.toPx() }
-        val bottomFadePx = with(density) { (bottomFadeDp ?: if (controlsVisible) 66.dp else 56.dp).toPx() }
+        // 上下边缘 DstIn 渐隐遮罩高度（未显式指定时按视口高度 10% 自适应缩放）
+        val viewportHeightDp = maxHeight.value
+        val topFadePx = with(density) { (topFadeDp ?: computeLyricEdgeFadeDp(viewportHeightDp, isBottom = false).dp).toPx() }
+        val bottomFadePx = with(density) { (bottomFadeDp ?: computeLyricEdgeFadeDp(viewportHeightDp, isBottom = true).dp).toPx() }
 
         Box(
             modifier = Modifier
@@ -726,8 +760,9 @@ fun LyricsColumn(
                                 measurer = measurer,
                                 mainStyle = mainStyle,
                                 bgStyle = bgStyle,
-                                contentWidthPx = contentWidthPx,
+                                contentWidthPx = lineContentWidthPx,
                                 horizontalPaddingDp = horizontalPaddingDp,
+                                duetOppositePaddingDp = duetOppositePaddingDp,
                                 onMeasured = { h -> measuredItemHeights[itemIdx] = h },
                                 onClick = {
                                     onUserActivity?.invoke()
@@ -1047,7 +1082,8 @@ private fun AmllVocalGroupItem(
     mainStyle: TextStyle,
     bgStyle: TextStyle,
     contentWidthPx: Int,
-    horizontalPaddingDp: Dp = 28.dp,
+    horizontalPaddingDp: Dp = 24.dp,
+    duetOppositePaddingDp: Dp = 0.dp,
     onMeasured: (Int) -> Unit,
     onClick: () -> Unit
 ) {
@@ -1071,19 +1107,7 @@ private fun AmllVocalGroupItem(
     }
 
     // 行级透明度阶梯：当前行 1.0f，已唱行衰减更快，未唱后续行逐级淡出
-    val targetLineAlpha = if (manualBrowseActive) {
-        if (isActive) 1.0f else 0.54f
-    } else {
-        when {
-            rel == 0 -> 1.0f
-            rel == -1 -> 0.26f
-            rel <= -2 -> 0.16f
-            rel == 1 -> 0.40f
-            rel == 2 -> 0.31f
-            rel == 3 -> 0.23f
-            else -> 0.17f
-        }
-    }
+    val targetLineAlpha = computeLyricLineTargetAlpha(rel = rel, manualBrowseActive = manualBrowseActive)
 
     val animatedBlurDp by animateFloatAsState(
         targetValue = targetBlurDp,
@@ -1139,7 +1163,12 @@ private fun AmllVocalGroupItem(
                     placeable.place(0, 0)
                 }
             }
-            .padding(horizontal = horizontalPaddingDp, vertical = 13.dp)
+            .padding(
+                start = if (duetOppositePaddingDp > 0.dp && line.isDuet) horizontalPaddingDp + duetOppositePaddingDp else horizontalPaddingDp,
+                end = if (duetOppositePaddingDp > 0.dp && !line.isDuet) horizontalPaddingDp + duetOppositePaddingDp else horizontalPaddingDp,
+                top = 13.dp,
+                bottom = 13.dp
+            )
             .graphicsLayer {
                 alpha = animatedAlphaState.value
                 val scaleVal = animatedScaleState.value

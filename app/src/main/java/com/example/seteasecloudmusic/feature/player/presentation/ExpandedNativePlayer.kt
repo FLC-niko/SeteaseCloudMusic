@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,6 +60,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -188,10 +192,22 @@ internal fun ExpandedNativePlayerContent(
             PlayerBackdrop(track, isPlaying = playing)
         }
 
-        val foregroundInsetsModifier = if (isLandscape) {
-            Modifier.windowInsetsPadding(WindowInsets.displayCutout)
-        } else {
-            Modifier.systemBarsPadding()
+        val isPhoneLandscape = isLandscape && !window.isBook && !window.isTabletop
+        val layoutDirection = LocalLayoutDirection.current
+        val cutoutPadding = WindowInsets.displayCutout.asPaddingValues()
+        val symmetricCutoutHorizontal = maxOf(
+            cutoutPadding.calculateStartPadding(layoutDirection),
+            cutoutPadding.calculateEndPadding(layoutDirection)
+        )
+        val phoneLandscapeHorizontalPadding = maxOf(symmetricCutoutHorizontal, 24.dp)
+        val foregroundInsetsModifier = when {
+            // 手机横屏在左右两侧应用相等的摄像头安全区留白，避免遮挡封面且保持整屏视觉居中
+            isPhoneLandscape -> Modifier.padding(
+                top = cutoutPadding.calculateTopPadding(),
+                bottom = cutoutPadding.calculateBottomPadding()
+            )
+            isLandscape -> Modifier.windowInsetsPadding(WindowInsets.displayCutout)
+            else -> Modifier.systemBarsPadding()
         }
 
         Box(
@@ -260,19 +276,29 @@ internal fun ExpandedNativePlayerContent(
             }
 
             AdaptiveTwoPane(
-                modifier = Modifier.fillMaxSize(),
-                primaryFraction = if (window.isTabletop) 0.44f else 0.47f,
-                gap = if (window.height < 500.dp && !window.isBook && !window.isTabletop) 4.dp else 24.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = if (isPhoneLandscape) phoneLandscapeHorizontalPadding else 0.dp),
+                primaryFraction = when {
+                    window.isTabletop -> 0.44f
+                    else -> 0.47f
+                },
+                gap = if (isPhoneLandscape) 20.dp else 24.dp,
                 primary = {
                     BoxWithConstraints(
                         Modifier
                             .fillMaxSize()
-                            .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                            .padding(
+                                start = if (isPhoneLandscape) 0.dp else 12.dp,
+                                end = if (isPhoneLandscape) 0.dp else 6.dp,
+                                top = 8.dp,
+                                bottom = 8.dp
+                            )
                             .testTag("player_media"),
                         contentAlignment = Alignment.Center
                     ) {
                         val coverSize = minOf(
-                            maxWidth - 4.dp,
+                            if (isPhoneLandscape) maxWidth else maxWidth - 4.dp,
                             maxHeight * (if (window.isTabletop) 0.90f else 0.94f),
                             480.dp
                         ).coerceAtLeast(0.dp)
@@ -350,9 +376,10 @@ internal fun ExpandedNativePlayerContent(
                     BoxWithConstraints(
                         Modifier
                             .fillMaxSize()
-                            .padding(end = if (window.height < 500.dp) 12.dp else 20.dp)
+                            .padding(end = if (isPhoneLandscape) 0.dp else 12.dp)
                     ) {
                         val isCompactHeight = maxHeight < 500.dp
+                        val rightPaneHorizontalPadding = if (isPhoneLandscape) 0.dp else 24.dp
                         val targetHeaderTopPadding = if (isLyricsPage) {
                             if (isCompactHeight) 28.dp else 32.dp
                         } else {
@@ -385,7 +412,8 @@ internal fun ExpandedNativePlayerContent(
                                     onToggleLyrics()
                                 },
                                 onToggleStar = { track?.let { onToggleStar(it.id) } },
-                                onMore = onMore
+                                onMore = onMore,
+                                horizontalPadding = rightPaneHorizontalPadding
                             )
 
                             Box(
@@ -411,7 +439,7 @@ internal fun ExpandedNativePlayerContent(
                                                     .testTag("player_controls")
                                                     .verticalScroll(rememberScrollState())
                                                     .heightIn(min = minBodyHeight)
-                                                    .padding(horizontal = 28.dp)
+                                                    .padding(horizontal = rightPaneHorizontalPadding)
                                                     .padding(
                                                         top = if (isCompactHeight) 14.dp else 22.dp,
                                                         bottom = if (isCompactHeight) 14.dp else 24.dp
@@ -421,6 +449,7 @@ internal fun ExpandedNativePlayerContent(
                                                     currentPositionMs = state.currentPositionMs,
                                                     durationMs = state.durationMs,
                                                     isPlaying = playing,
+                                                    isBuffering = buffering,
                                                     hasTrack = track != null,
                                                     currentAudioQuality = quality,
                                                     isLocalTrack = local,
@@ -504,8 +533,8 @@ internal fun ExpandedNativePlayerContent(
                                                         onUserActivity = onUserActivity,
                                                         anchorTopDp = if (isCompactHeight) 46.dp else 58.dp,
                                                         topPaddingDp = if (isCompactHeight) 16.dp else 28.dp,
-                                                        topFadeDp = if (isCompactHeight) 24.dp else 36.dp,
                                                         mainFontSizeSp = if (isCompactHeight) 26f else 30f,
+                                                        horizontalPaddingDp = rightPaneHorizontalPadding,
                                                         modifier = Modifier
                                                             .fillMaxSize()
                                                             .padding(bottom = lyricsBottomInset)
@@ -562,7 +591,7 @@ internal fun ExpandedNativePlayerContent(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomCenter)
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 28.dp)
+                                                    .padding(horizontal = rightPaneHorizontalPadding)
                                                     .padding(bottom = if (isCompactHeight) 14.dp else 20.dp)
                                             ) {
                                                 Box(
@@ -612,13 +641,14 @@ private fun PlayerTrackCaption(
     isLyricsPage: Boolean,
     onReturnToControls: () -> Unit,
     onToggleStar: () -> Unit,
-    onMore: () -> Unit
+    onMore: () -> Unit,
+    horizontalPadding: Dp = 24.dp
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .testTag("player_track_caption")
-            .padding(horizontal = 28.dp),
+            .padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
@@ -638,8 +668,9 @@ private fun PlayerTrackCaption(
                     fontSize = if (isCompactHeight) 19.sp else 22.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .playerTitleMarquee()
                 )
                 if (isExplicit) {
                     Spacer(Modifier.width(6.dp))

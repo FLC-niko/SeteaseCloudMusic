@@ -486,9 +486,9 @@ internal fun NativePlayerContent(
             mutableIntStateOf(with(density) { 232.dp.roundToPx() })
         }
 
-        // 竖屏大屏下限制内容区最大宽度 680dp 并居中留白
+        // 竖屏大屏下限制内容区最大宽度 680dp 并居中留白；手机竖屏收窄至 24dp（对齐 AMLL 窄屏比例）
         val contentWidthDp = maxWidth.coerceAtMost(680.dp)
-        val horizontalPaddingDp = (maxWidth - contentWidthDp) / 2 + 28.dp
+        val horizontalPaddingDp = (maxWidth - contentWidthDp) / 2 + 24.dp
         val horizontalPaddingPx = with(density) { horizontalPaddingDp.toPx() }
         val grabberRegionHeightPx = with(density) { 36.dp.toPx() }
 

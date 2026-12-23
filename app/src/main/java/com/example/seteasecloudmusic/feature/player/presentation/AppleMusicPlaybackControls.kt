@@ -17,8 +17,12 @@ import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOutQuad
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -64,6 +68,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
@@ -119,18 +124,20 @@ fun AppleMusicPlaybackControls(
     onTogglePlaybackMode: () -> Unit = {},
     onQueueClick: () -> Unit = {},
     onQualityBadgeBoundsChanged: ((Rect) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    horizontalPadding: Dp = 28.dp
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
             // 控制区左右安全边距
-            .padding(horizontal = 28.dp)
+            .padding(horizontal = horizontalPadding)
     ) {
         AppleMusicProgressSlider(
             currentPositionMs = currentPositionMs,
             durationMs = durationMs,
             isPlaying = isPlaying,
+            isBuffering = isBuffering,
             hasTrack = hasTrack,
             currentAudioQuality = currentAudioQuality,
             isLocalTrack = isLocalTrack,
@@ -180,6 +187,7 @@ fun AppleMusicProgressSlider(
     onAudioQualityClick: () -> Unit,
     onSeekTo: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    isBuffering: Boolean = false,
     onQualityBadgeBoundsChanged: ((Rect) -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
@@ -228,6 +236,20 @@ fun AppleMusicProgressSlider(
         label = "timeAlpha"
     )
     val trackOutlinePath = remember { Path() }
+    val bufferingSheenProgress = if (isBuffering && hasTrack) {
+        val sheenTransition = rememberInfiniteTransition(label = "progressBufferingSheen")
+        sheenTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1250, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "bufferingSheenOffset"
+        )
+    } else {
+        null
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
@@ -310,6 +332,23 @@ fun AppleMusicProgressSlider(
                             color = Color.White,
                             topLeft = Offset(0f, top),
                             size = Size(activeW, trackH)
+                        )
+                    }
+                    // 缓冲态斜向流光高光（对齐 AMLL BouncingSlider bufferingSheen: 1.25s linear infinite）
+                    val sheenProgress = bufferingSheenProgress?.value
+                    if (sheenProgress != null) {
+                        val sheenWidth = size.width * 0.36f
+                        val sheenStartX = -sheenWidth + sheenProgress * (size.width + sheenWidth * 2f)
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                0f to Color.Transparent,
+                                0.5f to Color.White.copy(alpha = 0.34f),
+                                1f to Color.Transparent,
+                                start = Offset(sheenStartX, top),
+                                end = Offset(sheenStartX + sheenWidth, top + trackH * 0.85f)
+                            ),
+                            topLeft = Offset(0f, top),
+                            size = Size(size.width, trackH)
                         )
                     }
                 }

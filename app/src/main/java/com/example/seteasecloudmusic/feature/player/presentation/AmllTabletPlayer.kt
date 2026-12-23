@@ -189,7 +189,7 @@ internal data class AmllVerticalMetrics(
  * 计算平板竖屏布局尺寸与比例：
  * - 左右外边距 `3em`（48dp）
  * - 歌词模式左上角小封面 `6em`（96dp）
- * - 歌词锚点位于视口顶部 10%（`alignPosition = 0.1`, `alignAnchor = "top"`）
+ * - 歌词锚点按视口高度约 22% 比例对齐（与手机竖屏高亮行在整屏中的纵深比例一致）
  */
 internal fun computeAmllVerticalMetrics(widthDp: Float, heightDp: Float): AmllVerticalMetrics {
     val safeW = widthDp.coerceAtLeast(1f)
@@ -202,7 +202,7 @@ internal fun computeAmllVerticalMetrics(widthDp: Float, heightDp: Float): AmllVe
         lyricFontSizeSp = max(safeH * 0.032f, safeW * 0.042f).coerceIn(30f, 44f),
         bigInfoVerticalPaddingDp = if (isCompactHeight) 12f else 20f,
         volumeBottomPaddingDp = if (isCompactHeight) 16f else 28f,
-        lyricAlignFraction = 0.10f
+        lyricAlignFraction = 0.22f
     )
 }
 
@@ -633,6 +633,7 @@ private fun AmllTabletHorizontalLayout(
                         currentPositionMs = state.currentPositionMs,
                         durationMs = state.durationMs,
                         isPlaying = playing,
+                        isBuffering = buffering,
                         hasTrack = track != null,
                         currentAudioQuality = quality,
                         isLocalTrack = local,
@@ -878,7 +879,8 @@ private fun AmllTabletVerticalLayout(
                 ) {
                     val paneHeightDp = maxHeight
                     val edgeFadeDp = (paneHeightDp * 0.10f).coerceIn(28.dp, 88.dp)
-                    val topAnchorDp = (paneHeightDp * metrics.lyricAlignFraction).coerceIn(28.dp, 96.dp)
+                    // 按视口比例对齐（约 22%），与手机竖屏高亮行在屏幕中的整体纵深比例保持一致
+                    val lyricAnchorTopDp = (paneHeightDp * metrics.lyricAlignFraction).coerceIn(100.dp, 260.dp)
 
                     when {
                         lyrics.lines.isNotEmpty() -> {
@@ -897,8 +899,8 @@ private fun AmllTabletVerticalLayout(
                                 controlsVisible = lyricsControlsVisible,
                                 onToggleControls = onToggleLyricsControls,
                                 onUserActivity = onUserActivity,
-                                anchorTopDp = topAnchorDp,
-                                topPaddingDp = 24.dp,
+                                anchorTopDp = 0.dp,
+                                topPaddingDp = lyricAnchorTopDp,
                                 topFadeDp = edgeFadeDp,
                                 bottomFadeDp = edgeFadeDp,
                                 mainFontSizeSp = metrics.lyricFontSizeSp,
@@ -1019,6 +1021,7 @@ private fun AmllTabletVerticalLayout(
                         currentPositionMs = state.currentPositionMs,
                         durationMs = state.durationMs,
                         isPlaying = playing,
+                        isBuffering = buffering,
                         hasTrack = track != null,
                         currentAudioQuality = quality,
                         isLocalTrack = local,
@@ -1254,8 +1257,9 @@ private fun AmllMusicInfoRow(
                     fontSize = titleFontSizeSp.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .playerTitleMarquee()
                 )
                 if (isExplicit) {
                     Spacer(Modifier.width(6.dp))
