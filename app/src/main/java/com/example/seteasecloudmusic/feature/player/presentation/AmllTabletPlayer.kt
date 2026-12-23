@@ -55,13 +55,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint as AndroidPaint
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
@@ -99,7 +104,6 @@ import com.example.seteasecloudmusic.core.ui.components.AppleMusicPlaybackModeIc
 import com.example.seteasecloudmusic.core.ui.components.AppleMusicQueueIcon
 import com.example.seteasecloudmusic.core.ui.components.BouncyClickableDefaults
 import com.example.seteasecloudmusic.core.ui.components.bouncyClickable
-import com.kyant.shapes.RoundedRectangle
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -446,8 +450,13 @@ private fun AmllTabletHorizontalLayout(
         val playbackScale by rememberAppleMusicPlaybackScale(playing)
         val coverCornerRadius = if (columnWidthDp < 280.dp) 14.dp else 18.dp
         val shadowRadiusDp = if (playing) 28.dp else 20.dp
-        val coverShape = remember(coverCornerRadius) { RoundedRectangle(coverCornerRadius) }
-        val shadowPx = with(density) { shadowRadiusDp.toPx() }
+        val coverShape = remember(coverCornerRadius) { RoundedCornerShape(coverCornerRadius) }
+        val shadowOffsetYPx = with(density) { (if (playing) 12.dp else 8.dp).toPx() }
+        val shadowBlurPx = with(density) { (if (playing) 28.dp else 18.dp).toPx() }
+        val shadowAlpha = if (playing) 0.28f else 0.22f
+        val coverCornerPx = with(density) { coverCornerRadius.toPx() }
+        val shadowPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
+        val shadowBlurCache = remember { floatArrayOf(-1f) }
 
         SideEffect {
             onArtworkCornerRadiusChanged(coverCornerRadius)
@@ -581,9 +590,16 @@ private fun AmllTabletHorizontalLayout(
                             scaleX = playbackScale
                             scaleY = playbackScale
                             alpha = artworkAlpha.value
-                            shadowElevation = shadowPx
-                            ambientShadowColor = Color.Black.copy(alpha = 0.65f)
-                            spotShadowColor = Color.Black.copy(alpha = 0.80f)
+                        }
+                        .amllSoftCoverShadow(
+                            paint = shadowPaint,
+                            lastBlurPx = shadowBlurCache,
+                            cornerRadiusPx = { coverCornerPx },
+                            blurRadiusPx = { shadowBlurPx },
+                            offsetYPx = { shadowOffsetYPx },
+                            alpha = { shadowAlpha }
+                        )
+                        .graphicsLayer {
                             shape = coverShape
                             clip = true
                         }
@@ -1132,22 +1148,48 @@ private fun AmllTabletVerticalLayout(
                     .align(Alignment.TopCenter)
             )
 
-            // 6. 常驻共享封面层（大封面 <-> 96dp 小封面弹性插值）
+            // 6. 常驻共享封面层（大封面 <-> 96dp 小封面弹性插值；阴影独立绘制，避免 HWUI Outline 与裁剪边缘产生 3px 亮缝）
             val layoutCoverSizeDp = with(density) { bigCoverMaxSizePx.roundToInt().coerceAtLeast(1).toDp() }
+            val verticalShadowPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
+            val verticalShadowBaseAlpha = if (playing) 0.28f else 0.22f
+            val verticalShadowBaseOffsetYPx = with(density) { (if (playing) 12.dp else 8.dp).toPx() }
+            val verticalShadowBlurCache = remember { floatArrayOf(-1f) }
             Box(
                 modifier = Modifier
                     .zIndex(2f)
                     .playerArtworkMotion(liveArtworkFrame)
                     .size(layoutCoverSizeDp)
                     .testTag("player_media")
+                    .amllSoftCoverShadow(
+                        paint = verticalShadowPaint,
+                        lastBlurPx = verticalShadowBlurCache,
+                        cornerRadiusPx = { widthPx ->
+                            val frame = liveArtworkFrame()
+                            val scale = (frame.bounds.width / widthPx.coerceAtLeast(1f)).coerceAtLeast(0.001f)
+                            frame.cornerRadius / scale
+                        },
+                        blurRadiusPx = { widthPx ->
+                            val frame = liveArtworkFrame()
+                            val scale = (frame.bounds.width / widthPx.coerceAtLeast(1f)).coerceAtLeast(0.001f)
+                            frame.shadowElevation / scale
+                        },
+                        offsetYPx = { widthPx ->
+                            val frame = liveArtworkFrame()
+                            val ratio = (frame.shadowElevation / normalShadowPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            val scale = (frame.bounds.width / widthPx.coerceAtLeast(1f)).coerceAtLeast(0.001f)
+                            (verticalShadowBaseOffsetYPx * ratio) / scale
+                        },
+                        alpha = {
+                            val frame = liveArtworkFrame()
+                            val ratio = (frame.shadowElevation / normalShadowPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            verticalShadowBaseAlpha * ratio * artworkAlpha.value
+                        }
+                    )
                     .graphicsLayer {
                         val frame = liveArtworkFrame()
                         val scale = (frame.bounds.width / size.width.coerceAtLeast(1f)).coerceAtLeast(0.001f)
                         alpha = artworkAlpha.value
-                        shadowElevation = frame.shadowElevation / scale
-                        ambientShadowColor = Color.Black.copy(alpha = 0.68f)
-                        spotShadowColor = Color.Black.copy(alpha = 0.82f)
-                        shape = RoundedRectangle(with(density) { (frame.cornerRadius / scale).toDp() })
+                        shape = RoundedCornerShape(with(density) { (frame.cornerRadius / scale).toDp() })
                         clip = true
                     }
                     .background(PlayerArtworkPlaceholderColor)
@@ -1438,6 +1480,42 @@ private fun AmllQueueButton(onClick: () -> Unit) {
         AppleMusicQueueIcon(
             size = 20.dp,
             tint = Color.White.copy(alpha = 0.62f)
+        )
+    }
+}
+
+/**
+ * 柔和封面投影（参照 AMLL `Cover/index.module.css`）：
+ * 使用独立 `BlurMaskFilter` 圆角矩形阴影代替 HWUI `shadowElevation`，
+ * 避免大圆角封面对 `Outline` 裁切时在底边产生未投影的细亮缝。
+ */
+private fun Modifier.amllSoftCoverShadow(
+    paint: AndroidPaint,
+    lastBlurPx: FloatArray,
+    cornerRadiusPx: (widthPx: Float) -> Float,
+    blurRadiusPx: (widthPx: Float) -> Float,
+    offsetYPx: (widthPx: Float) -> Float,
+    alpha: () -> Float
+): Modifier = drawBehind {
+    val blur = blurRadiusPx(size.width)
+    val a = alpha().coerceIn(0f, 1f)
+    if (blur <= 0.5f || a <= 0.001f) return@drawBehind
+    val corner = cornerRadiusPx(size.width).coerceAtLeast(0f)
+    val dy = offsetYPx(size.width)
+    paint.color = android.graphics.Color.argb((a * 255f).roundToInt(), 0, 0, 0)
+    if (kotlin.math.abs(lastBlurPx[0] - blur) > 0.5f) {
+        paint.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+        lastBlurPx[0] = blur
+    }
+    drawIntoCanvas { canvas ->
+        canvas.nativeCanvas.drawRoundRect(
+            0f,
+            dy,
+            size.width,
+            size.height + dy,
+            corner,
+            corner,
+            paint
         )
     }
 }
