@@ -175,6 +175,7 @@ internal fun TabletLandscapePlayerLayout(
     val track = state.currentTrack
     val playing = state.status == PlayerStatus.PLAYING
     val buffering = state.status == PlayerStatus.BUFFERING
+    val isPlaybackActive = playing || buffering
 
     val lyricPresence by animateFloatAsState(
         targetValue = if (isLyricsPage) 1f else 0f,
@@ -198,7 +199,7 @@ internal fun TabletLandscapePlayerLayout(
             .pointerInput(Unit) { detectTapGestures(onTap = {}) }
     ) {
         if (sharedBackground == null) {
-            PlayerBackdrop(track, isPlaying = playing)
+            PlayerBackdrop(track, isPlaying = isPlaybackActive)
         }
 
         BoxWithConstraints(
@@ -230,13 +231,13 @@ internal fun TabletLandscapePlayerLayout(
             val targetLeftDp = (if (isLyricsPage) metrics.infoCenterXShownDp else metrics.infoCenterXHiddenDp).dp - columnWidthDp / 2
             val currentLeftDp = mix(metrics.infoCenterXHiddenDp, metrics.infoCenterXShownDp, lyricPresence).dp - columnWidthDp / 2
 
-            val playbackScale by rememberAppleMusicPlaybackScale(playing)
+            val playbackScale by rememberAppleMusicPlaybackScale(isPlaybackActive)
             val coverCornerRadius = if (columnWidthDp < 280.dp) 14.dp else 18.dp
-            val shadowRadiusDp = if (playing) 28.dp else 20.dp
+            val shadowRadiusDp = if (isPlaybackActive) 28.dp else 20.dp
             val coverShape = remember(coverCornerRadius) { RoundedCornerShape(coverCornerRadius) }
-            val shadowOffsetYPx = with(density) { (if (playing) 12.dp else 8.dp).toPx() }
-            val shadowBlurPx = with(density) { (if (playing) 28.dp else 18.dp).toPx() }
-            val shadowAlpha = if (playing) 0.28f else 0.22f
+            val shadowOffsetYPx = with(density) { (if (isPlaybackActive) 12.dp else 8.dp).toPx() }
+            val shadowBlurPx = with(density) { (if (isPlaybackActive) 28.dp else 18.dp).toPx() }
+            val shadowAlpha = if (isPlaybackActive) 0.28f else 0.22f
             val coverCornerPx = with(density) { coverCornerRadius.toPx() }
             val shadowPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
             val shadowBlurCache = remember { floatArrayOf(-1f) }

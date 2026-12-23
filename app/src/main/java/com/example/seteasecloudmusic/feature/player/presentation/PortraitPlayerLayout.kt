@@ -173,6 +173,7 @@ internal fun PortraitPlayerLayout(
     val currentPosition = playbackState.currentPositionMs
     val isPlaying = playbackState.status == PlayerStatus.PLAYING
     val isBuffering = playbackState.status == PlayerStatus.BUFFERING
+    val isPlaybackActive = isPlaying || isBuffering
     val track = playbackState.currentTrack
     val hasTrack = track != null
 
@@ -192,7 +193,7 @@ internal fun PortraitPlayerLayout(
         )
     }
 
-    val playbackScale = rememberAppleMusicPlaybackScale(isPlaying = isPlaying)
+    val playbackScale = rememberAppleMusicPlaybackScale(isPlaying = isPlaybackActive)
     val albumInfoAlpha = remember { derivedStateOf { appleMusicAlbumInfoAlpha(lyricAnimFraction.value) } }
     val headerInfoAlpha = remember { derivedStateOf { appleMusicHeaderInfoAlpha(lyricAnimFraction.value) } }
     val lyricsLayerAlpha = remember { derivedStateOf { appleMusicLyricsAlpha(lyricAnimFraction.value) } }
@@ -293,7 +294,7 @@ internal fun PortraitPlayerLayout(
 
         // 向外层双向共享封面容器报告终点几何信息
         val settledTargetProgress = if (currentPage == NativePlayerPage.LYRIC) 1f else 0f
-        val settledTargetScale = if (isPlaying) 1f else AppleMusicPausedArtworkScale
+        val settledTargetScale = if (isPlaybackActive) 1f else AppleMusicPausedArtworkScale
         val settledTargetFrame = appleMusicArtworkFrame(
             normalBounds = normalBounds,
             headerBounds = headerBounds,
@@ -338,7 +339,7 @@ internal fun PortraitPlayerLayout(
                 .fillMaxSize()
                 .graphicsLayer { alpha = backgroundAlpha?.value ?: 1f }
         ) {
-            if (LocalPlayerBackdrop.current == null) PlayerBackdrop(track, isPlaying = isPlaying)
+            if (LocalPlayerBackdrop.current == null) PlayerBackdrop(track, isPlaying = isPlaybackActive)
         }
 
         // Layer 1: 前景交互内容层
@@ -617,8 +618,8 @@ internal fun PortraitPlayerLayout(
         val layoutCoverSizeDp = with(density) { maxCoverSizePx.roundToInt().coerceAtLeast(1).toDp() }
         val shadowPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
         val shadowBlurCache = remember { floatArrayOf(-1f) }
-        val shadowBaseAlpha = if (isPlaying) 0.28f else 0.22f
-        val shadowBaseOffsetYPx = with(density) { (if (isPlaying) 12.dp else 8.dp).toPx() }
+        val shadowBaseAlpha = if (isPlaybackActive) 0.28f else 0.22f
+        val shadowBaseOffsetYPx = with(density) { (if (isPlaybackActive) 12.dp else 8.dp).toPx() }
         Box(
             modifier = Modifier
                 .zIndex(2f)

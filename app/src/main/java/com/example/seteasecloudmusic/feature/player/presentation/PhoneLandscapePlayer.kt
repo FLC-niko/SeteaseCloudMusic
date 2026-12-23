@@ -110,6 +110,7 @@ internal fun PhoneLandscapePlayerLayout(
     val track = state.currentTrack
     val playing = state.status == PlayerStatus.PLAYING
     val buffering = state.status == PlayerStatus.BUFFERING
+    val isPlaybackActive = playing || buffering
 
     Box(
         modifier
@@ -120,7 +121,7 @@ internal fun PhoneLandscapePlayerLayout(
             .pointerInput(Unit) { detectTapGestures(onTap = {}) }
     ) {
         if (sharedBackground == null) {
-            PlayerBackdrop(track, isPlaying = playing)
+            PlayerBackdrop(track, isPlaying = isPlaybackActive)
         }
 
         val layoutDirection = LocalLayoutDirection.current
@@ -179,13 +180,13 @@ internal fun PhoneLandscapePlayerLayout(
                     ) {
                         val coverSize = minOf(maxWidth, maxHeight * 0.94f, 480.dp).coerceAtLeast(0.dp)
                         val coverCornerRadius = if (coverSize < 240.dp) 14.dp else 16.dp
-                        val playbackScale by rememberAppleMusicPlaybackScale(playing)
-                        val shadowRadiusDp = if (playing) 24.dp else 18.dp
+                        val playbackScale by rememberAppleMusicPlaybackScale(isPlaybackActive)
+                        val shadowRadiusDp = if (isPlaybackActive) 24.dp else 18.dp
                         val coverShape = remember(coverCornerRadius) { RoundedCornerShape(coverCornerRadius) }
                         val coverCornerPx = with(density) { coverCornerRadius.toPx() }
                         val shadowBlurPx = with(density) { shadowRadiusDp.toPx() }
-                        val shadowOffsetYPx = with(density) { (if (playing) 10.dp else 7.dp).toPx() }
-                        val shadowAlpha = if (playing) 0.28f else 0.22f
+                        val shadowOffsetYPx = with(density) { (if (isPlaybackActive) 10.dp else 7.dp).toPx() }
+                        val shadowAlpha = if (isPlaybackActive) 0.28f else 0.22f
                         val shadowPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
                         val shadowBlurCache = remember { floatArrayOf(-1f) }
 

@@ -44,7 +44,7 @@ fun NowPlayingScreen(
     Box(modifier.fillMaxSize()) {
         PlayerBackdrop(state.currentTrack,
             Modifier.graphicsLayer { alpha = backgroundAlpha?.value ?: 1f }.layerBackdrop(background),
-            state.status == PlayerStatus.PLAYING)
+            state.status == PlayerStatus.PLAYING || state.status == PlayerStatus.BUFFERING)
         CompositionLocalProvider(LocalPlayerBackdrop provides background, LocalGlassBackdrop provides background) {
     NativePlayerScreen(
         playerViewModel = playerViewModel,

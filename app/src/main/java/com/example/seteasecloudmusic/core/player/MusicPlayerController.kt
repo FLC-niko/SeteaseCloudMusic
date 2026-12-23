@@ -87,6 +87,10 @@ class MusicPlayerController @Inject constructor(
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
 
+    // 切歌请求代际号与缓冲卡死看门狗任务
+    private var seekGraceUntilMs: Long = 0L
+    private var seekBufferingGraceJob: Job? = null
+
     // 听歌打卡（PLV/PLD）协作者
     private val scrobbleTracker = PlaybackScrobbleTracker(
         scope = scope,
@@ -165,18 +169,25 @@ class MusicPlayerController @Inject constructor(
                 return
             }
 
-            val mapped = when (playbackState) {
-                Player.STATE_IDLE -> PlayerStatus.IDLE
-                Player.STATE_BUFFERING -> PlayerStatus.BUFFERING
-                Player.STATE_READY -> if (c.isPlaying) PlayerStatus.PLAYING else PlayerStatus.PAUSED
-                Player.STATE_ENDED -> PlayerStatus.ENDED
-                else -> PlayerStatus.ERROR
-            }
+            val withinSeekGrace = isWithinSeekBufferingGrace()
+            val mapped = resolveMappedStatusForPlaybackState(
+                playbackState = playbackState,
+                isPlaying = c.isPlaying,
+                playWhenReady = c.playWhenReady,
+                playbackSuppressionReason = c.playbackSuppressionReason,
+                currentStatus = currentStatus,
+                withinSeekGrace = withinSeekGrace
+            )
 
             if (playbackState == Player.STATE_ENDED) {
+                cancelSeekBufferingGrace()
                 cancelBufferingStallWatchdog()
                 handleTrackEnded()
                 return
+            }
+
+            if (playbackState == Player.STATE_READY) {
+                cancelSeekBufferingGrace()
             }
 
             if (mapped == PlayerStatus.BUFFERING) {
@@ -186,7 +197,11 @@ class MusicPlayerController @Inject constructor(
             }
 
             _playbackState.update { current ->
-                val pos = if (mapped == PlayerStatus.BUFFERING && current.currentPositionMs > 0 && c.currentPosition <= 0L) {
+                val pos = if (
+                    (mapped == PlayerStatus.BUFFERING || (playbackState == Player.STATE_BUFFERING && withinSeekGrace)) &&
+                    current.currentPositionMs > 0 &&
+                    c.currentPosition <= 0L
+                ) {
                     current.currentPositionMs
                 } else {
                     c.currentPosition.toInt().coerceAtLeast(0)
@@ -203,20 +218,35 @@ class MusicPlayerController @Inject constructor(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val c = activePlayer()
+            val withinSeekGrace = isWithinSeekBufferingGrace()
+            val keepCurrentStatusOnFalse = !isPlaying && c != null && shouldKeepStatusOnIsPlayingFalse(
+                currentStatus = _playbackState.value.status,
+                playbackState = c.playbackState,
+                playWhenReady = c.playWhenReady,
+                playbackSuppressionReason = c.playbackSuppressionReason,
+                withinSeekGrace = withinSeekGrace
+            )
             _playbackState.update { current ->
-                if ((current.status == PlayerStatus.BUFFERING || current.status == PlayerStatus.ERROR) && !isPlaying) {
+                if (!isPlaying && (
+                        keepCurrentStatusOnFalse ||
+                        current.status == PlayerStatus.BUFFERING ||
+                        current.status == PlayerStatus.ERROR
+                    )
+                ) {
                     current
                 } else {
                     current.copy(status = if (isPlaying) PlayerStatus.PLAYING else PlayerStatus.PAUSED)
                 }
             }
             if (isPlaying) {
+                cancelSeekBufferingGrace()
                 streamUrlRetryCount = 0
                 pendingNetworkRecovery = false
                 cancelBufferingStallWatchdog()
                 scrobbleTracker.onPlaybackStarted()
                 startProgressTicker()
-            } else {
+            } else if (!keepCurrentStatusOnFalse) {
                 scrobbleTracker.onPlaybackPaused()
                 stopProgressTicker()
                 persistCurrentState()
@@ -440,11 +470,14 @@ class MusicPlayerController @Inject constructor(
                     state.currentTrack?.id
                 )
             ) {
-                val syncedStatus = when (connectedController.playbackState) {
-                    Player.STATE_READY -> if (connectedController.isPlaying) PlayerStatus.PLAYING else PlayerStatus.PAUSED
-                    Player.STATE_BUFFERING -> PlayerStatus.BUFFERING
-                    else -> state.status
-                }
+                val syncedStatus = resolveMappedStatusForPlaybackState(
+                    playbackState = connectedController.playbackState,
+                    isPlaying = connectedController.isPlaying,
+                    playWhenReady = connectedController.playWhenReady,
+                    playbackSuppressionReason = connectedController.playbackSuppressionReason,
+                    currentStatus = state.status,
+                    withinSeekGrace = false
+                )
                 _playbackState.update { it.copy(status = syncedStatus) }
                 if (syncedStatus == PlayerStatus.PLAYING) {
                     streamUrlRetryCount = 0
@@ -813,6 +846,7 @@ class MusicPlayerController @Inject constructor(
         pendingNetworkRecovery = false
         networkRecoveryJob?.cancel()
         networkRecoveryJob = null
+        cancelSeekBufferingGrace()
         cancelBufferingStallWatchdog()
         activePlayer()?.pause()
         persistCurrentState()
@@ -836,6 +870,7 @@ class MusicPlayerController @Inject constructor(
         pendingNetworkRecovery = false
         networkRecoveryJob?.cancel()
         networkRecoveryJob = null
+        cancelSeekBufferingGrace()
         cancelBufferingStallWatchdog()
         activePlayer()?.stop()
         persistCurrentState()
@@ -843,9 +878,47 @@ class MusicPlayerController @Inject constructor(
 
     fun seekTo(positionMs: Int) {
         cancelBufferingStallWatchdog()
-        activePlayer()?.seekTo(positionMs.toLong())
+        cancelSeekBufferingGrace()
+        val c = activePlayer()
+        val shouldPreservePlayingDuringSeek =
+            _playbackState.value.status == PlayerStatus.PLAYING ||
+                (c != null && c.playWhenReady && c.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+        if (shouldPreservePlayingDuringSeek) {
+            armSeekBufferingGrace()
+        }
+        c?.seekTo(positionMs.toLong())
         _playbackState.update { it.copy(currentPositionMs = positionMs) }
         persistCurrentState()
+    }
+
+    private fun isWithinSeekBufferingGrace(): Boolean =
+        seekGraceUntilMs > 0L && android.os.SystemClock.elapsedRealtime() < seekGraceUntilMs
+
+    private fun armSeekBufferingGrace() {
+        seekGraceUntilMs = android.os.SystemClock.elapsedRealtime() + SEEK_BUFFERING_GRACE_MS
+        seekBufferingGraceJob?.cancel()
+        seekBufferingGraceJob = scope.launch {
+            delay(SEEK_BUFFERING_GRACE_MS)
+            seekGraceUntilMs = 0L
+            val c = activePlayer() ?: return@launch
+            if (c.playbackState == Player.STATE_BUFFERING && c.playWhenReady) {
+                _playbackState.update { current ->
+                    if (current.status == PlayerStatus.PLAYING) {
+                        current.copy(status = PlayerStatus.BUFFERING)
+                    } else {
+                        current
+                    }
+                }
+                stopProgressTicker()
+                scheduleBufferingStallWatchdog()
+            }
+        }
+    }
+
+    private fun cancelSeekBufferingGrace() {
+        seekGraceUntilMs = 0L
+        seekBufferingGraceJob?.cancel()
+        seekBufferingGraceJob = null
     }
 
     /**
@@ -920,6 +993,7 @@ class MusicPlayerController @Inject constructor(
 
         persistCurrentState()
         stopProgressTicker()
+        cancelSeekBufferingGrace()
         cancelBufferingStallWatchdog()
         networkRecoveryJob?.cancel()
         networkRecoveryJob = null
@@ -1549,6 +1623,57 @@ class MusicPlayerController @Inject constructor(
             } else {
                 TrackSwitchPreparationAction.NONE
             }
+        }
+
+        internal const val SEEK_BUFFERING_GRACE_MS = 450L
+
+        /**
+         * 将 Media3 `playbackState` 映射为业务 [PlayerStatus]：
+         * - 播放中拖动/跳转进度的短缓冲窗口（[withinSeekGrace]）保持 [PlayerStatus.PLAYING]，避免播放键与封面抖动；
+         * - `STATE_READY` 下若 `playWhenReady` 且无音频焦点压制，即使 `isPlaying` 尚未同步置位也保持 [PlayerStatus.PLAYING]。
+         */
+        internal fun resolveMappedStatusForPlaybackState(
+            playbackState: Int,
+            isPlaying: Boolean,
+            playWhenReady: Boolean,
+            playbackSuppressionReason: Int,
+            currentStatus: PlayerStatus,
+            withinSeekGrace: Boolean
+        ): PlayerStatus = when (playbackState) {
+            Player.STATE_IDLE -> PlayerStatus.IDLE
+            Player.STATE_BUFFERING -> if (withinSeekGrace && playWhenReady && currentStatus == PlayerStatus.PLAYING) {
+                PlayerStatus.PLAYING
+            } else {
+                PlayerStatus.BUFFERING
+            }
+            Player.STATE_READY -> if (isPlaying || (playWhenReady && playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE)) {
+                PlayerStatus.PLAYING
+            } else {
+                PlayerStatus.PAUSED
+            }
+            Player.STATE_ENDED -> PlayerStatus.ENDED
+            else -> PlayerStatus.ERROR
+        }
+
+        /**
+         * Media3 在 Seek 或短暂缓冲时会先回调 `onIsPlayingChanged(false)` 而 `playWhenReady` 仍为 `true`。
+         * 此时并非用户主动暂停，应保留当前状态避免瞬闪 `PAUSED`。
+         */
+        internal fun shouldKeepStatusOnIsPlayingFalse(
+            currentStatus: PlayerStatus,
+            playbackState: Int,
+            playWhenReady: Boolean,
+            playbackSuppressionReason: Int,
+            withinSeekGrace: Boolean
+        ): Boolean {
+            if (currentStatus == PlayerStatus.BUFFERING || currentStatus == PlayerStatus.ERROR) {
+                return true
+            }
+            if (!playWhenReady || playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                return false
+            }
+            return playbackState == Player.STATE_BUFFERING ||
+                (withinSeekGrace && playbackState == Player.STATE_READY)
         }
 
         /** 过滤切歌或缓冲期间来自旧媒体项或瞬态 IDLE 的陈旧状态回调 */
