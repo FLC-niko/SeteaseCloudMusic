@@ -318,7 +318,8 @@ internal fun PhoneLandscapePlayerLayout(
                                                     isLocalTrack = isLocalTrack,
                                                     onAudioQualityClick = onQuality,
                                                     onSeekTo = onSeek,
-                                                    onQualityBadgeBoundsChanged = onQualityBadgeBoundsChanged
+                                                    onQualityBadgeBoundsChanged = onQualityBadgeBoundsChanged,
+                                                    trackKey = track?.id
                                                 )
 
                                                 Spacer(

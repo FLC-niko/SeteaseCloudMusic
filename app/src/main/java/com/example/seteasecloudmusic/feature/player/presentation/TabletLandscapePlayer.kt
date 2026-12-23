@@ -444,7 +444,8 @@ internal fun TabletLandscapePlayerLayout(
                             isLocalTrack = isLocalTrack,
                             onAudioQualityClick = onQuality,
                             onSeekTo = onSeek,
-                            onQualityBadgeBoundsChanged = onQualityBadgeBoundsChanged
+                            onQualityBadgeBoundsChanged = onQualityBadgeBoundsChanged,
+                            trackKey = track?.id
                         )
 
                         Spacer(Modifier.height(if (metrics.isCompactHeight) 8.dp else 14.dp))

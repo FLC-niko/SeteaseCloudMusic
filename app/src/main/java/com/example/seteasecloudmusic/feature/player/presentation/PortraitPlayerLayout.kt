@@ -588,7 +588,8 @@ internal fun PortraitPlayerLayout(
                             onTogglePlaybackMode = onToggleMode,
                             onQueueClick = onQueueClick,
                             onQualityBadgeBoundsChanged = onQualityBadgeBoundsChanged,
-                            horizontalPadding = innerHorizontalPaddingDp
+                            horizontalPadding = innerHorizontalPaddingDp,
+                            trackKey = track?.id
                         )
                     }
                 }

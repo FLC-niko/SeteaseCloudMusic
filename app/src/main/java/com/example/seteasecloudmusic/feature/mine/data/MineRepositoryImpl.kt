@@ -197,13 +197,15 @@ class MineRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun likeTrack(trackId: Long, like: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
+    override suspend fun likeTrack(trackId: Long, like: Boolean, syncLocalState: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
             val response = mineService.likeTrack(id = trackId, like = like)
             if ((response.code ?: 0) != 200) {
                 throw Exception("喜欢/取消喜欢失败: code=${response.code}")
             }
-            FavoriteTracksManager.setLiked(trackId, like)
+            if (syncLocalState) {
+                FavoriteTracksManager.setLiked(trackId, like)
+            }
             like
         }
     }

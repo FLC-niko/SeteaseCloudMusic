@@ -5,6 +5,7 @@ import android.graphics.Paint as AndroidPaint
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -31,7 +32,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,12 +43,16 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,6 +71,8 @@ import com.example.seteasecloudmusic.core.ui.components.BouncyClickableDefaults
 import com.example.seteasecloudmusic.core.ui.components.LocalGlassBackdrop
 import com.example.seteasecloudmusic.core.ui.components.bouncyClickable
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -234,6 +244,62 @@ internal fun PlayerGrabberBar(
 }
 
 /**
+ * 红心收藏弹性动效控制器（参考 MeiloX `PlayerFavoriteMotion`）：
+ * - 点亮喜欢：触发 `ToggleOn` 触觉反馈，并执行 `0.86 → 1.30 → 1.0` 弹簧 Q 弹缩放；
+ * - 取消喜欢：触发 `ToggleOff` 触觉反馈并平滑复位；
+ * - 切歌时即时重置缩放状态，避免携带上一首的动画中间态。
+ */
+internal class PlayerFavoriteMotion(
+    private val scope: CoroutineScope,
+    private val haptics: HapticFeedback
+) {
+    val scale = Animatable(1f)
+    private var animationJob: Job? = null
+
+    fun reset() {
+        animationJob?.cancel()
+        animationJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            scale.snapTo(1f)
+        }
+    }
+
+    fun dispose() {
+        animationJob?.cancel()
+    }
+
+    fun click(isLiked: Boolean, onClick: () -> Unit) {
+        haptics.performHapticFeedback(
+            if (isLiked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn
+        )
+        animationJob?.cancel()
+        animationJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (isLiked) {
+                scale.animateTo(0.88f, tween(durationMillis = 90, easing = FastOutSlowInEasing))
+                scale.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 420f))
+            } else {
+                scale.animateTo(1.28f, tween(durationMillis = 150, easing = FastOutSlowInEasing))
+                scale.animateTo(1f, spring(dampingRatio = 0.54f, stiffness = 320f))
+            }
+        }
+        onClick()
+    }
+}
+
+@Composable
+internal fun rememberPlayerFavoriteMotion(
+    trackKey: Any?
+): PlayerFavoriteMotion {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val motion = remember(trackKey, scope, haptics) { PlayerFavoriteMotion(scope, haptics) }
+    LaunchedEffect(trackKey) { motion.reset() }
+    DisposableEffect(motion) {
+        onDispose { motion.dispose() }
+    }
+    return motion
+}
+
+/**
  * 统一曲目信息行（歌名跑马灯 + Explicit 徽章 + 艺人 + 收藏与更多按钮），
  * 供竖屏专辑/歌词页、平板横屏与手机横屏共用。
  */
@@ -257,6 +323,7 @@ internal fun PlayerTrackInfoRow(
     artistAlpha: Float = 0.62f,
     iconTint: Color = Color.White.copy(alpha = 0.92f)
 ) {
+    val favoriteMotion = rememberPlayerFavoriteMotion(trackKey = track?.id)
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -317,16 +384,25 @@ internal fun PlayerTrackInfoRow(
                     .bouncyClickable(
                         enabled = actionsEnabled,
                         pressedScale = BouncyClickableDefaults.CompactPressedScale,
-                        onClick = onToggleStar
+                        onClick = { favoriteMotion.click(isLiked = isStarred, onClick = onToggleStar) }
                     )
                     .clip(CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                AppleMusicHeartIcon(
-                    isLiked = isStarred,
-                    size = actionIconSize,
-                    tint = iconTint
-                )
+                Box(
+                    modifier = Modifier.graphicsLayer {
+                        val s = favoriteMotion.scale.value
+                        scaleX = s
+                        scaleY = s
+                    }
+                ) {
+                    AppleMusicHeartIcon(
+                        isLiked = isStarred,
+                        size = actionIconSize,
+                        tint = iconTint,
+                        animateOnChange = false
+                    )
+                }
             }
             Spacer(Modifier.width(4.dp))
             Box(

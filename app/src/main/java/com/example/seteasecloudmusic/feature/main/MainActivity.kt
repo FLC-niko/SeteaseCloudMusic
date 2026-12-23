@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         FavoriteTracksManager.setLikeApiHandler { trackId, like ->
-            mineRepository.likeTrack(trackId, like)
+            mineRepository.likeTrack(trackId, like, syncLocalState = false)
         }
         requestNotificationPermissionOnceIfNeeded()
         enableEdgeToEdge()

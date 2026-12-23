@@ -2,8 +2,11 @@ package com.example.seteasecloudmusic.core.ui.components
 
 import android.graphics.CornerPathEffect
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -133,62 +136,73 @@ fun AppleMusicHeartIcon(
     isLiked: Boolean,
     modifier: Modifier = Modifier,
     tint: Color = Color.White.copy(alpha = 0.88f),
-    size: Dp = 24.dp
+    size: Dp = 24.dp,
+    animateOnChange: Boolean = true
 ) {
     val scale = remember { Animatable(1f) }
     var initialized by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isLiked) {
+    LaunchedEffect(isLiked, animateOnChange) {
         if (!initialized) {
             initialized = true
             return@LaunchedEffect
         }
-        // 切换收藏态时先缩至 0.72x 再按中等弹性回弹
-        scale.snapTo(0.72f)
+        if (!animateOnChange) {
+            if (scale.value != 1f) scale.snapTo(1f)
+            return@LaunchedEffect
+        }
+        // 切换收藏态时平滑缩放回弹（不硬切 snapTo 避免连点闪烁）
+        scale.animateTo(
+            targetValue = if (isLiked) 1.24f else 0.88f,
+            animationSpec = tween(durationMillis = if (isLiked) 130 else 80, easing = FastOutSlowInEasing)
+        )
         scale.animateTo(
             targetValue = 1f,
             animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
+                dampingRatio = if (isLiked) Spring.DampingRatioMediumBouncy else Spring.DampingRatioNoBouncy,
                 stiffness = Spring.StiffnessMedium
             )
         )
     }
 
-    val effectiveAlpha = if (isLiked) 1f else tint.alpha
-    val solidColor = if (isLiked) {
-        if (tint == Color.White.copy(alpha = 0.88f) || tint == Color.White.copy(alpha = 0.92f)) {
-            Color(0xFFFA233B)
-        } else {
-            tint.copy(alpha = 1f)
-        }
+    val likedProgress by animateFloatAsState(
+        targetValue = if (isLiked) 1f else 0f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "heartFillCrossfade"
+    )
+    val likedColor = if (tint == Color.White.copy(alpha = 0.88f) || tint == Color.White.copy(alpha = 0.92f)) {
+        Color(0xFFFA233B)
     } else {
         tint.copy(alpha = 1f)
     }
+    val hollowColor = tint.copy(alpha = 1f)
 
     Box(
         modifier = modifier
             .size(size)
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
-                alpha = effectiveAlpha
                 scaleX = scale.value
                 scaleY = scale.value
             },
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.size(size)) {
-            if (isLiked) {
+            val hollowAlpha = ((1f - likedProgress) * tint.alpha).coerceIn(0f, 1f)
+            if (hollowAlpha > 0.004f) {
                 drawSvgPathCentered(
-                    path = HeartFilledPath,
-                    color = solidColor,
+                    path = HeartHollowPath,
+                    color = hollowColor.copy(alpha = hollowAlpha),
                     style = Fill,
                     viewBoxSize = 1024f,
                     scaleFactor = 0.88f
                 )
-            } else {
+            }
+            val filledAlpha = likedProgress.coerceIn(0f, 1f)
+            if (filledAlpha > 0.004f) {
                 drawSvgPathCentered(
-                    path = HeartHollowPath,
-                    color = solidColor,
+                    path = HeartFilledPath,
+                    color = likedColor.copy(alpha = filledAlpha),
                     style = Fill,
                     viewBoxSize = 1024f,
                     scaleFactor = 0.88f

@@ -60,9 +60,9 @@ interface MineRepository {
     suspend fun getLikelist(userId: Long): Result<List<Long>>
 
     /**
-     * 喜欢或取消喜欢音乐（调用云端 API 并持久化）
+     * 喜欢或取消喜欢音乐（调用云端 API，默认同步更新本地管理器；由管理器自身发起防抖同步时传 `syncLocalState = false`）
      */
-    suspend fun likeTrack(trackId: Long, like: Boolean): Result<Boolean>
+    suspend fun likeTrack(trackId: Long, like: Boolean, syncLocalState: Boolean = true): Result<Boolean>
 
     /**
      * 添加歌曲到目标歌单

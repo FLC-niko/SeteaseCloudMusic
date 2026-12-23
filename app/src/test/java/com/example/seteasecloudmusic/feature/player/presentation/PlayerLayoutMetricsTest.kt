@@ -128,4 +128,50 @@ class PlayerLayoutMetricsTest {
         assertEquals(0.24f, computeBackdropScrimBaseAlpha(0.78f), 0.0001f)
         assertEquals(0.42f, computeBackdropScrimBaseAlpha(1f), 0.0001f)
     }
+
+    @Test
+    fun sliderBounceOffsetStaysZeroInsideBoundsAndDampsBeyondEnds() {
+        assertEquals(0f, computeSliderBounceOffsetDp(0f), 0.0001f)
+        assertEquals(0f, computeSliderBounceOffsetDp(0.5f), 0.0001f)
+        assertEquals(0f, computeSliderBounceOffsetDp(1f), 0.0001f)
+
+        val leftSmall = computeSliderBounceOffsetDp(-0.15f, maxBounceDp = 10f)
+        val leftLarge = computeSliderBounceOffsetDp(-1.5f, maxBounceDp = 10f)
+        assertTrue(leftSmall < 0f && leftSmall > -10f)
+        assertTrue(leftLarge < leftSmall && leftLarge > -10f)
+
+        val rightSmall = computeSliderBounceOffsetDp(1.15f, maxBounceDp = 10f)
+        val rightLarge = computeSliderBounceOffsetDp(2.5f, maxBounceDp = 10f)
+        assertTrue(rightSmall > 0f && rightSmall < 10f)
+        assertTrue(rightLarge > rightSmall && rightLarge < 10f)
+        assertEquals(-leftSmall, rightSmall, 0.0001f)
+    }
+
+    @Test
+    fun coverBrightnessSamplesCenterSquareAndRampsExtraScrimOnlyForBrightCovers() {
+        // 纯黑封面：亮度 0，不额外压暗
+        val darkPixels = IntArray(16) { 0xFF000000.toInt() }
+        val darkLum = requireNotNull(CoverBrightness.averageLuminance(darkPixels, 4, 4))
+        assertEquals(0f, darkLum, 0.0001f)
+        assertEquals(0f, computeCoverExtraScrimAlpha(darkLum), 0.0001f)
+
+        // 纯白封面：亮度 1，达到最大自适应压暗 0.26f
+        val whitePixels = IntArray(16) { 0xFFFFFFFF.toInt() }
+        val whiteLum = requireNotNull(CoverBrightness.averageLuminance(whitePixels, 4, 4))
+        assertEquals(1f, whiteLum, 0.001f)
+        assertEquals(0.26f, computeCoverExtraScrimAlpha(whiteLum), 0.0001f)
+
+        // 中心正方形为纯白、左右边缘为纯黑的宽图：仅采样中心正方形
+        val widePixels = IntArray(8 * 4) { idx ->
+            val x = idx % 8
+            if (x in 2..5) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+        }
+        val centerLum = requireNotNull(CoverBrightness.averageLuminance(widePixels, 8, 4))
+        assertEquals(1f, centerLum, 0.001f)
+
+        // 中亮浅色封面平滑递增，介于 0..0.26f 之间
+        val midExtra = computeCoverExtraScrimAlpha(0.50f)
+        assertTrue(midExtra > 0.08f && midExtra < 0.20f)
+        assertEquals(0f, computeCoverExtraScrimAlpha(null), 0.0001f)
+    }
 }

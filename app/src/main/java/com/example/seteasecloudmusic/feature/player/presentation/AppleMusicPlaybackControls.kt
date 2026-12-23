@@ -16,6 +16,7 @@ import android.media.AudioManager
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOutQuad
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -96,6 +97,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.tanh
+
+/**
+ * 计算滑条拖过左右端点（`< 0f` 或 `> 1f`）时的阻尼橡皮筋越界位移（dp），
+ * 参照 AMLL `BouncingSlider` 使用 `tanh(overdrag * 2) * maxBounceDp` 实现自然渐进阻力。
+ */
+internal fun computeSliderBounceOffsetDp(
+    relativePosition: Float,
+    maxBounceDp: Float = 10f
+): Float = when {
+    relativePosition < 0f -> (tanh(relativePosition.toDouble() * 2.0) * maxBounceDp).toFloat()
+    relativePosition > 1f -> (tanh((relativePosition - 1f).toDouble() * 2.0) * maxBounceDp).toFloat()
+    else -> 0f
+}
 
 /**
  * 播放页底部主控制区：
@@ -125,7 +140,8 @@ fun AppleMusicPlaybackControls(
     onQueueClick: () -> Unit = {},
     onQualityBadgeBoundsChanged: ((Rect) -> Unit)? = null,
     modifier: Modifier = Modifier,
-    horizontalPadding: Dp = 28.dp
+    horizontalPadding: Dp = 28.dp,
+    trackKey: Any? = null
 ) {
     Column(
         modifier = modifier
@@ -143,7 +159,8 @@ fun AppleMusicPlaybackControls(
             isLocalTrack = isLocalTrack,
             onAudioQualityClick = onAudioQualityClick,
             onSeekTo = onSeekTo,
-            onQualityBadgeBoundsChanged = onQualityBadgeBoundsChanged
+            onQualityBadgeBoundsChanged = onQualityBadgeBoundsChanged,
+            trackKey = trackKey
         )
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -188,7 +205,8 @@ fun AppleMusicProgressSlider(
     onSeekTo: (Int) -> Unit,
     modifier: Modifier = Modifier,
     isBuffering: Boolean = false,
-    onQualityBadgeBoundsChanged: ((Rect) -> Unit)? = null
+    onQualityBadgeBoundsChanged: ((Rect) -> Unit)? = null,
+    trackKey: Any? = null
 ) {
     val haptics = LocalHapticFeedback.current
     val onSeekUpdated by rememberUpdatedState(onSeekTo)
@@ -201,7 +219,40 @@ fun AppleMusicProgressSlider(
 
     var isPressed by remember { mutableStateOf(false) }
     val dragFractionState = remember { mutableFloatStateOf(0f) }
-    var pendingSeekMs by remember(durationMs) { mutableStateOf<Int?>(null) }
+    var bounceTargetDp by remember { mutableFloatStateOf(0f) }
+    var pendingSeekMs by remember(durationMs, trackKey) { mutableStateOf<Int?>(null) }
+
+    // 换歌淡出重置状态（对齐 AMLL BouncingSlider resetKey）：先淡出旧已播进度，再在不可见态归零并淡入
+    val fillResetAlpha = remember { Animatable(1f) }
+    var lastSeenTrackKey by remember { mutableStateOf(trackKey) }
+    var frozenFadeFraction by remember { mutableStateOf<Float?>(null) }
+    val lastRenderedFraction = remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(trackKey) {
+        val previous = lastSeenTrackKey
+        lastSeenTrackKey = trackKey
+        if (previous != null && trackKey != null && previous != trackKey) {
+            frozenFadeFraction = lastRenderedFraction.floatValue
+            try {
+                fillResetAlpha.animateTo(0f, tween(durationMillis = 120, easing = FastOutSlowInEasing))
+                frozenFadeFraction = null
+                delay(40)
+                fillResetAlpha.animateTo(1f, tween(durationMillis = 280, easing = FastOutSlowInEasing))
+            } finally {
+                frozenFadeFraction = null
+                if (fillResetAlpha.value < 0.99f) {
+                    fillResetAlpha.snapTo(1f)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(isPressed) {
+        if (isPressed && (frozenFadeFraction != null || fillResetAlpha.value < 1f)) {
+            frozenFadeFraction = null
+            fillResetAlpha.snapTo(1f)
+        }
+    }
 
     LaunchedEffect(pendingSeekMs) {
         if (pendingSeekMs != null) {
@@ -219,6 +270,11 @@ fun AppleMusicProgressSlider(
         targetValue = if (activePressed) 1.035f else 1f,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 210f),
         label = "progressScale"
+    )
+    val bounceOffsetDpState = animateFloatAsState(
+        targetValue = bounceTargetDp,
+        animationSpec = spring(dampingRatio = 0.48f, stiffness = 340f),
+        label = "progressBounceX"
     )
     val thicknessState = animateDpAsState(
         targetValue = if (activePressed) 12.dp else 7.dp,
@@ -265,7 +321,14 @@ fun AppleMusicProgressSlider(
                         isPressed = true
                         pendingSeekMs = null
                         val width = size.width.toFloat().coerceAtLeast(1f)
-                        dragFractionState.floatValue = (down.position.x / width).coerceIn(0f, 1f)
+                        val downRel = down.position.x / width
+                        dragFractionState.floatValue = downRel.coerceIn(0f, 1f)
+                        bounceTargetDp = computeSliderBounceOffsetDp(downRel)
+                        var edgeHitState = when {
+                            downRel < 0f -> -1
+                            downRel > 1f -> 1
+                            else -> 0
+                        }
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
                         var committed = true
@@ -274,7 +337,18 @@ fun AppleMusicProgressSlider(
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
                                 val current = event.changes.firstOrNull() ?: break
                                 current.consume()
-                                dragFractionState.floatValue = (current.position.x / width).coerceIn(0f, 1f)
+                                val relPos = current.position.x / width
+                                dragFractionState.floatValue = relPos.coerceIn(0f, 1f)
+                                bounceTargetDp = computeSliderBounceOffsetDp(relPos)
+                                val nextEdge = when {
+                                    relPos < 0f -> -1
+                                    relPos > 1f -> 1
+                                    else -> 0
+                                }
+                                if (nextEdge != 0 && nextEdge != edgeHitState) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                }
+                                edgeHitState = nextEdge
                             } while (event.changes.any { it.pressed })
                         } catch (_: Exception) {
                             committed = false
@@ -285,6 +359,7 @@ fun AppleMusicProgressSlider(
                                 onSeekUpdated(target)
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
+                            bounceTargetDp = 0f
                             isPressed = false
                         }
                     }
@@ -297,7 +372,10 @@ fun AppleMusicProgressSlider(
                     .height(14.dp)
                     .graphicsLayer {
                         val s = scaleState.value
-                        scaleX = s
+                        val bounceDp = bounceOffsetDpState.value
+                        val bounceStretch = (abs(bounceDp) / 10f).coerceIn(0f, 1f) * 0.018f
+                        translationX = bounceDp.dp.toPx()
+                        scaleX = s + bounceStretch
                         scaleY = s
                         alpha = trackAlphaState.value
                     }
@@ -305,11 +383,13 @@ fun AppleMusicProgressSlider(
                 val smoothPos = smoothPositionState.floatValue
                 // 若底层上报与 Seek 目标差值超过 900ms，优先展示 Seek 目标防止闪烁
                 val liveMs = pendingSeekMs?.takeIf { abs(smoothPos - it) > 900f }?.toFloat() ?: smoothPos
-                val displayFraction = if (activePressed) {
+                val liveFraction = if (activePressed) {
                     dragFractionState.floatValue
                 } else if (validDuration) {
                     (liveMs / durationMs.toFloat()).coerceIn(0f, 1f)
                 } else 0f
+                val displayFraction = frozenFadeFraction ?: liveFraction
+                lastRenderedFraction.floatValue = liveFraction
 
                 val trackH = thicknessState.value.toPx().coerceIn(0f, size.height)
                 val top = (size.height - trackH) * 0.5f
@@ -327,9 +407,10 @@ fun AppleMusicProgressSlider(
                         size = Size(size.width, trackH)
                     )
                     val activeW = size.width * displayFraction.coerceIn(0f, 1f)
-                    if (activeW > 0f) {
+                    val fillAlpha = fillResetAlpha.value.coerceIn(0f, 1f)
+                    if (activeW > 0f && fillAlpha > 0.001f) {
                         drawRect(
-                            color = Color.White,
+                            color = Color.White.copy(alpha = fillAlpha),
                             topLeft = Offset(0f, top),
                             size = Size(activeW, trackH)
                         )
@@ -862,6 +943,7 @@ fun AppleMusicSkipIcon(
 @Composable
 fun AppleMusicVolumeSlider(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     val maxVolume = remember {
         (audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15).coerceAtLeast(1).toFloat()
@@ -872,6 +954,7 @@ fun AppleMusicVolumeSlider(modifier: Modifier = Modifier) {
         mutableFloatStateOf((cur / maxVolume).coerceIn(0f, 1f))
     }
     var isPressed by remember { mutableStateOf(false) }
+    var bounceTargetDp by remember { mutableFloatStateOf(0f) }
 
     DisposableEffect(context, audioManager) {
         val receiver = object : BroadcastReceiver() {
@@ -895,7 +978,7 @@ fun AppleMusicVolumeSlider(modifier: Modifier = Modifier) {
         }
     }
 
-    // 按压音量条时轨道从 6.5dp 加粗到 11dp，并提高不透明度
+    // 按压音量条时轨道从 6.5dp 加粗到 11dp，并支持两端越界橡皮筋回弹与图标微放大
     val thickness by animateDpAsState(
         targetValue = if (isPressed) 11.dp else 6.5.dp,
         animationSpec = spring(dampingRatio = 0.64f, stiffness = 220f),
@@ -906,15 +989,37 @@ fun AppleMusicVolumeSlider(modifier: Modifier = Modifier) {
         animationSpec = spring(dampingRatio = 0.65f, stiffness = 220f),
         label = "volumeTrackAlpha"
     )
+    val bounceOffsetDp by animateFloatAsState(
+        targetValue = bounceTargetDp,
+        animationSpec = spring(dampingRatio = 0.48f, stiffness = 340f),
+        label = "volumeBounceX"
+    )
+    val volumeOutlinePath = remember { Path() }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(26.dp)
-            .padding(horizontal = 2.dp),
+            .padding(horizontal = 2.dp)
+            .graphicsLayer {
+                translationX = bounceOffsetDp.dp.toPx()
+            },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppleMusicVolumeLowIcon(size = 15.dp, tint = Color.White.copy(alpha = 0.55f))
+        val lowScale = 1f + ((-bounceOffsetDp).coerceAtLeast(0f) / 10f).coerceIn(0f, 1f) * 0.22f
+        val highScale = 1f + (bounceOffsetDp.coerceAtLeast(0f) / 10f).coerceIn(0f, 1f) * 0.22f
+
+        Box(
+            modifier = Modifier.graphicsLayer {
+                scaleX = lowScale
+                scaleY = lowScale
+            }
+        ) {
+            AppleMusicVolumeLowIcon(
+                size = 15.dp,
+                tint = Color.White.copy(alpha = if (bounceOffsetDp < -0.5f) 0.90f else 0.55f)
+            )
+        }
 
         Spacer(modifier = Modifier.width(12.dp))
 
@@ -928,9 +1033,21 @@ fun AppleMusicVolumeSlider(modifier: Modifier = Modifier) {
                         down.consume()
                         isPressed = true
                         val width = size.width.toFloat().coerceAtLeast(1f)
+                        var edgeHitState = 0
                         fun applyX(x: Float) {
-                            val frac = (x / width).coerceIn(0f, 1f)
+                            val relPos = x / width
+                            val frac = relPos.coerceIn(0f, 1f)
                             currentVolumeFraction = frac
+                            bounceTargetDp = computeSliderBounceOffsetDp(relPos)
+                            val nextEdge = when {
+                                relPos < 0f -> -1
+                                relPos > 1f -> 1
+                                else -> 0
+                            }
+                            if (nextEdge != 0 && nextEdge != edgeHitState) {
+                                haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                            }
+                            edgeHitState = nextEdge
                             audioManager?.let { am ->
                                 val targetVol = (frac * maxVolume).roundToInt()
                                 am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
@@ -945,6 +1062,7 @@ fun AppleMusicVolumeSlider(modifier: Modifier = Modifier) {
                                 applyX(current.position.x)
                             } while (event.changes.any { it.pressed })
                         } finally {
+                            bounceTargetDp = 0f
                             isPressed = false
                         }
                     }
@@ -955,19 +1073,22 @@ fun AppleMusicVolumeSlider(modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(14.dp)
-                    .graphicsLayer { alpha = trackAlpha }
+                    .graphicsLayer {
+                        val bounceStretch = (abs(bounceOffsetDp) / 10f).coerceIn(0f, 1f) * 0.018f
+                        scaleX = 1f + bounceStretch
+                        alpha = trackAlpha
+                    }
             ) {
                 val trackH = thickness.toPx().coerceIn(0f, size.height)
                 val top = (size.height - trackH) * 0.5f
-                val outline = Path().apply {
-                    addRoundRect(
-                        RoundRect(
-                            rect = Rect(0f, top, size.width, top + trackH),
-                            cornerRadius = CornerRadius(trackH * 0.5f, trackH * 0.5f)
-                        )
+                volumeOutlinePath.reset()
+                volumeOutlinePath.addRoundRect(
+                    RoundRect(
+                        rect = Rect(0f, top, size.width, top + trackH),
+                        cornerRadius = CornerRadius(trackH * 0.5f, trackH * 0.5f)
                     )
-                }
-                clipPath(outline) {
+                )
+                clipPath(volumeOutlinePath) {
                     drawRect(
                         color = Color.White.copy(alpha = 0.28f),
                         topLeft = Offset(0f, top),
@@ -987,7 +1108,17 @@ fun AppleMusicVolumeSlider(modifier: Modifier = Modifier) {
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        AppleMusicVolumeHighIcon(size = 18.dp, tint = Color.White.copy(alpha = 0.55f))
+        Box(
+            modifier = Modifier.graphicsLayer {
+                scaleX = highScale
+                scaleY = highScale
+            }
+        ) {
+            AppleMusicVolumeHighIcon(
+                size = 18.dp,
+                tint = Color.White.copy(alpha = if (bounceOffsetDp > 0.5f) 0.90f else 0.55f)
+            )
+        }
     }
 }
 

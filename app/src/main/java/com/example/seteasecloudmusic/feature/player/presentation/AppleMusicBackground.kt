@@ -2,6 +2,8 @@ package com.example.seteasecloudmusic.feature.player.presentation
 
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,8 +34,72 @@ import com.example.seteasecloudmusic.feature.player.presentation.mesh.runMeshFra
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.floor
+import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.random.Random
+
+/**
+ * 封面亮度采样器（参考 MeiloX `CoverBrightness`）：
+ * 对居中正方形区域按线性 sRGB 计算 WCAG 相对亮度（0..1），用于亮封面自适应压暗保护白色文字可读性。
+ */
+internal object CoverBrightness {
+    /** 黑白文字达到同等 WCAG 对比度的亮度分界线（约 0.179）。 */
+    const val DARK_LUMINANCE_THRESHOLD = 0.17912878f
+    private const val MAX_SAMPLES_PER_SIDE = 64
+
+    private val linearSrgb = FloatArray(256) { channel ->
+        val value = channel / 255.0
+        (if (value <= 0.04045) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)).toFloat()
+    }
+
+    fun averageLuminance(argb: IntArray, width: Int, height: Int): Float? {
+        if (width <= 0 || height <= 0 || width.toLong() * height > argb.size) return null
+        val side = min(width, height)
+        val left = (width - side) / 2
+        val top = (height - side) / 2
+        val samples = min(side, MAX_SAMPLES_PER_SIDE)
+        var weightedLuminance = 0.0
+        var alphaWeight = 0.0
+        for (row in 0 until samples) {
+            val y = top + ((row + 0.5) * side / samples).toInt()
+            for (column in 0 until samples) {
+                val x = left + ((column + 0.5) * side / samples).toInt()
+                val pixel = argb[y * width + x]
+                val alpha = (pixel ushr 24) / 255.0
+                if (alpha == 0.0) continue
+                val red = linearSrgb[(pixel ushr 16) and 0xFF]
+                val green = linearSrgb[(pixel ushr 8) and 0xFF]
+                val blue = linearSrgb[pixel and 0xFF]
+                weightedLuminance += alpha * (0.2126 * red + 0.7152 * green + 0.0722 * blue)
+                alphaWeight += alpha
+            }
+        }
+        return if (alphaWeight > 0.0) (weightedLuminance / alphaWeight).toFloat() else null
+    }
+
+    fun averageLuminance(bitmap: Bitmap): Float? {
+        val width = bitmap.width
+        val height = bitmap.height
+        if (width <= 0 || height <= 0) return null
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        return averageLuminance(pixels, width, height)
+    }
+}
+
+/**
+ * 依据封面相对亮度计算额外自适应压暗透明度：
+ * - 暗/常规封面（`<= 0.18`）：返回 `0f`，保持原有通透感；
+ * - 浅色/纯白封面（`0.18..0.85`）：平滑递增至 `0.26f`，保证白色歌词与控件清晰可读。
+ */
+internal fun computeCoverExtraScrimAlpha(averageLuminance: Float?): Float {
+    val lum = averageLuminance ?: return 0f
+    if (lum <= CoverBrightness.DARK_LUMINANCE_THRESHOLD) return 0f
+    val normalized = ((lum - CoverBrightness.DARK_LUMINANCE_THRESHOLD) / (0.85f - CoverBrightness.DARK_LUMINANCE_THRESHOLD))
+        .coerceIn(0f, 1f)
+    return normalized * 0.26f
+}
 
 /** 计算纵向压暗渐变在归一化高度 `t`（0..1）处的目标透明度，保持与原 4 段渐变一致。 */
 internal fun computeBackdropScrimBaseAlpha(t: Float): Float {
@@ -45,9 +111,12 @@ internal fun computeBackdropScrimBaseAlpha(t: Float): Float {
     }
 }
 
-/** 参照 AMLL `dither-scrim.tsx`：用 1px 宽带无偏随机抖动的纵向 alpha 位图消除 OLED 8-bit 量化横带。 */
+/** 参照 AMLL `dither-scrim.tsx`：用 1px 宽带无偏随机抖动的纵向 alpha 位图消除 OLED 8-bit 量化横带，并支持亮封面平滑叠加压暗。 */
 @Composable
-private fun DitheredVerticalScrim(modifier: Modifier = Modifier) {
+private fun DitheredVerticalScrim(
+    extraDimAlpha: Float,
+    modifier: Modifier = Modifier
+) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val heightPx = constraints.maxHeight.coerceAtLeast(1)
         val scrimBitmap = remember(heightPx) {
@@ -62,22 +131,54 @@ private fun DitheredVerticalScrim(modifier: Modifier = Modifier) {
             }
             Bitmap.createBitmap(pixels, 1, rows, Bitmap.Config.ARGB_8888).asImageBitmap()
         }
+        // 顶部柔和 0.85x、歌词与控制区 1.0x 的无偏抖动额外压暗蒙版，随 extraDimAlpha 平滑淡入淡出（零逐帧位图重建）
+        val adaptiveDimBitmap = remember(heightPx) {
+            val rows = heightPx.coerceAtMost(4096)
+            val pixels = IntArray(rows)
+            val denom = (rows - 1).coerceAtLeast(1).toFloat()
+            val rng = Random(rows * 53 + 29)
+            for (y in 0 until rows) {
+                val t = y / denom
+                val profile = 0.85f + 0.15f * t
+                val alphaByte = floor(profile * 255f + rng.nextFloat()).toInt().coerceIn(0, 255)
+                pixels[y] = alphaByte shl 24
+            }
+            Bitmap.createBitmap(pixels, 1, rows, Bitmap.Config.ARGB_8888).asImageBitmap()
+        }
         Box(
             Modifier
                 .fillMaxSize()
                 .drawBehind {
+                    val dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
                     drawImage(
                         image = scrimBitmap,
                         srcOffset = IntOffset.Zero,
                         srcSize = IntSize(scrimBitmap.width, scrimBitmap.height),
                         dstOffset = IntOffset.Zero,
-                        dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
+                        dstSize = dstSize,
                         filterQuality = FilterQuality.None
                     )
+                    val adaptiveAlpha = extraDimAlpha.coerceIn(0f, 0.35f)
+                    if (adaptiveAlpha > 0.002f) {
+                        drawImage(
+                            image = adaptiveDimBitmap,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(adaptiveDimBitmap.width, adaptiveDimBitmap.height),
+                            dstOffset = IntOffset.Zero,
+                            dstSize = dstSize,
+                            alpha = adaptiveAlpha,
+                            filterQuality = FilterQuality.None
+                        )
+                    }
                 }
         )
     }
 }
+
+private data class PreparedCoverBackdrop(
+    val meshAlbum: MeshAlbum,
+    val averageLuminance: Float?
+)
 
 /**
  * 解析当前是否应驱动流体背景持续流动动画：仅在歌曲播放中且流体背景开关开启时流动；
@@ -90,9 +191,9 @@ internal fun resolveFluidBackgroundAnimationActive(
 
 /**
  * 封面动态取色流体网格背景：
- * 1. 对封面进行 32x32 采样并经过色彩滤镜矩阵（对比度、饱和度、亮度及 4x 模糊）处理
+ * 1. 对封面进行 32x32 采样并经过色彩滤镜矩阵（对比度、饱和度、亮度及 4x 模糊）处理，同时采样中心亮度
  * 2. 使用双三次 Hermite 曲面网格扭曲，结合 AGSL RuntimeShader 流体旋转、防色带抖动噪点与边缘暗角绘制
- * 3. 切歌时通过余弦曲线在前后纹理间跨帧叠化过渡；关闭流体动画开关时仅保留静态网格与切歌过渡
+ * 3. 切歌时通过余弦曲线在前后纹理间跨帧叠化过渡，并随封面明暗平滑调整压暗遮罩保证白色歌词可读性
  */
 @Composable
 fun AppleMusicBackground(
@@ -121,7 +222,7 @@ fun AppleMusicBackground(
         }
     }
 
-    val loadedAlbum by produceState<MeshAlbum?>(initialValue = null, key1 = coverUrl) {
+    val loadedCover by produceState<PreparedCoverBackdrop?>(initialValue = null, key1 = coverUrl) {
         if (coverUrl.isNullOrBlank()) {
             value = null
             return@produceState
@@ -154,15 +255,22 @@ fun AppleMusicBackground(
         }
         if (bitmap != null) {
             value = withContext(Dispatchers.Default) {
+                val luminance = runCatching { CoverBrightness.averageLuminance(bitmap) }.getOrNull()
                 // 网格细分密度（越大曲面越精细，顶点计算开销越高）
-                MeshGradientRenderer.prepareAlbum(bitmap, subdivision = 28)
+                val meshAlbum = MeshGradientRenderer.prepareAlbum(bitmap, subdivision = 28)
+                PreparedCoverBackdrop(meshAlbum = meshAlbum, averageLuminance = luminance)
             }
         } else if (coverUrl.isBlank()) {
             value = null
         }
     }
 
-    val activeAlbum = loadedAlbum ?: placeholderAlbum
+    val activeAlbum = loadedCover?.meshAlbum ?: placeholderAlbum
+    val animatedExtraScrimAlpha by animateFloatAsState(
+        targetValue = computeCoverExtraScrimAlpha(loadedCover?.averageLuminance),
+        animationSpec = tween(durationMillis = 600),
+        label = "coverBrightnessScrim"
+    )
     val shouldAnimateFluid = resolveFluidBackgroundAnimationActive(
         isPlaying = isPlaying,
         fluidAnimationEnabled = fluidAnimationEnabled
@@ -209,7 +317,10 @@ fun AppleMusicBackground(
                 }
         )
 
-        // 纵向压暗渐变遮罩（带无偏随机抖动防 8-bit 横带），保障白色歌词与底部控制栏的可读性
-        DitheredVerticalScrim(modifier = Modifier.fillMaxSize())
+        // 纵向压暗渐变遮罩（带无偏随机抖动防 8-bit 横带 + 亮封面自适应压暗），保障白色歌词与底部控制栏的可读性
+        DitheredVerticalScrim(
+            extraDimAlpha = animatedExtraScrimAlpha,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
