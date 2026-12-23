@@ -44,7 +44,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.seteasecloudmusic.core.ui.adaptive.AdaptiveOverlayPane
 import com.example.seteasecloudmusic.core.ui.adaptive.LocalAdaptiveWindow
 import com.example.seteasecloudmusic.core.ui.components.liquidGlassPanel
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
@@ -157,7 +156,7 @@ internal fun AccountFullScreenOverlay(
 
         val isDark = AppTheme.isDark
         val colors = AppTheme.colors
-        val centeredPanel = LocalAdaptiveWindow.current.width >= 600.dp || LocalAdaptiveWindow.current.separatingFold != null
+        val centeredPanel = LocalAdaptiveWindow.current.isRegularWidth
         val panelShape = if (centeredPanel) RoundedRectangle(30.dp) else RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
 
         // 遮罩层：通过 drawPlainBackdrop 的 layerBlock 在绘制阶段同步散焦、饱和度、压暗与透明渐变，Animatable 每帧仅刷新 RenderNode，不触发重组。
@@ -207,7 +206,7 @@ internal fun AccountFullScreenOverlay(
                 )
         )
 
-        AdaptiveOverlayPane(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             // 主抽屉卡片：位移与缩放全部在 draw 阶段读取状态，既不触发重组也不触发布局。
             Box(
                 modifier = Modifier

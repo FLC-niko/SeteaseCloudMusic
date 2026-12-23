@@ -19,7 +19,7 @@ class AdaptiveSectionScope {
 
 internal class MusicSection(val key: Any, val fullSpan: Boolean, val content: @Composable () -> Unit)
 
-/** 按窗口宽度自动在单列、双列网格与折叠屏双栏之间重排的分区列表容器。 */
+/** 按窗口宽度自动在单列与双列网格之间重排的分区列表容器，并在列数变化时保留阅读锚点。 */
 @Composable
 fun AdaptiveSectionColumn(
     modifier: Modifier = Modifier,
@@ -29,18 +29,12 @@ fun AdaptiveSectionColumn(
     content: AdaptiveSectionScope.() -> Unit
 ) {
     val scope = AdaptiveSectionScope().apply(content)
-    val window = LocalAdaptiveWindow.current
-    val secondaryState = rememberLazyListState()
     var anchor by rememberSaveable { mutableStateOf<String?>(null) }
     var anchorOffset by rememberSaveable { mutableIntStateOf(0) }
     var restoring by remember { mutableStateOf(false) }
-    var secondaryWasActive by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(modifier) {
-        val split = !LocalPaneAlreadySplit.current && (window.isBook || window.isTabletop)
         // 双列自适应断点：可用宽度 >= 720.dp 时切为双列排布
         val columns = if (maxWidth >= 720.dp) 2 else 1
-        val first = scope.sections.filterIndexed { index, section -> section.fullSpan || index % 2 == 0 }
-        val second = scope.sections.filterIndexed { index, section -> !section.fullSpan && index % 2 != 0 }
         val rows = mutableListOf<List<MusicSection>>()
         var pending = mutableListOf<MusicSection>()
         scope.sections.forEach { section ->
@@ -55,70 +49,43 @@ fun AdaptiveSectionColumn(
         }
         if (pending.isNotEmpty()) rows += pending.toList()
 
-        // 按区块 key 而非行号保存滚动锚点，避免展开/折叠后行数变化导致定位偏移
-        LaunchedEffect(split, columns, scope.sections.map { it.key }) {
+        // 按区块 key 而非行号保存滚动锚点，避免窗口列数变化导致定位偏移
+        LaunchedEffect(columns, scope.sections.map { it.key }) {
             restoring = true
             val saved = anchor
             if (saved != null) {
-                if (split) {
-                    val primaryIndex = first.indexOfFirst { it.key.toString() == saved }
-                    val secondaryIndex = second.indexOfFirst { it.key.toString() == saved }
-                    if (primaryIndex >= 0) state.scrollToItem(primaryIndex, anchorOffset)
-                    else if (secondaryIndex >= 0) secondaryState.scrollToItem(secondaryIndex, anchorOffset)
-                } else {
-                    val row = rows.indexOfFirst { group -> group.any { it.key.toString() == saved } }
-                    if (row >= 0) state.scrollToItem(row, anchorOffset)
-                }
+                val row = rows.indexOfFirst { group -> group.any { it.key.toString() == saved } }
+                if (row >= 0) state.scrollToItem(row, anchorOffset)
             }
             restoring = false
         }
-        LaunchedEffect(state, secondaryState, split) {
-            var previousPrimary: Pair<String?, Int>? = null
-            var previousSecondary: Pair<String?, Int>? = null
+        LaunchedEffect(state) {
+            var previous: Pair<String?, Int>? = null
             snapshotFlow {
-                val primary = state.layoutInfo.visibleItemsInfo.firstOrNull()?.key?.toString() to state.firstVisibleItemScrollOffset
-                val secondary = secondaryState.layoutInfo.visibleItemsInfo.firstOrNull()?.key?.toString() to secondaryState.firstVisibleItemScrollOffset
-                Triple(primary, secondary, state.isScrollInProgress to secondaryState.isScrollInProgress)
-            }.collect { (primary, secondary, scrolling) ->
-                val primaryChanged = previousPrimary != null && primary != previousPrimary
-                val secondaryChanged = previousSecondary != null && secondary != previousSecondary
-                if (!restoring) {
-                    if (split) {
-                        if (scrolling.second || (secondaryChanged && !primaryChanged)) secondaryWasActive = true
-                        else if (scrolling.first || (primaryChanged && !secondaryChanged)) secondaryWasActive = false
-                    }
-                    // 滚动结束后保留最后交互窗格的锚点，避免空闲窗格覆盖定位
-                    val active = if (split && secondaryWasActive) secondary else primary
-                    if (active.first != null && (anchor == null || primaryChanged || secondaryChanged || scrolling.first || scrolling.second)) {
-                        anchor = active.first
-                        anchorOffset = active.second
-                    }
+                val current = state.layoutInfo.visibleItemsInfo.firstOrNull()?.key?.toString() to state.firstVisibleItemScrollOffset
+                current to state.isScrollInProgress
+            }.collect { (current, scrolling) ->
+                val changed = previous != null && current != previous
+                if (!restoring && current.first != null && (anchor == null || changed || scrolling)) {
+                    anchor = current.first
+                    anchorOffset = current.second
                 }
-                previousPrimary = primary
-                previousSecondary = secondary
+                previous = current
             }
         }
-        if (split) {
-            AdaptiveTwoPane(Modifier.fillMaxSize(), primaryFraction = 0.5f, gap = 16.dp,
-                primary = { SectionList(first, state, contentPadding, verticalArrangement) },
-                secondary = { SectionList(second, secondaryState, contentPadding, verticalArrangement) })
-        } else {
-            LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = verticalArrangement) {
-                items(rows, key = { it.first().key }) { row ->
-                    if (row.first().fullSpan || columns == 1) row.first().content()
-                    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        row.forEach { section -> Box(Modifier.weight(1f)) { key(section.key) { section.content() } } }
-                        if (row.size < columns) Spacer(Modifier.weight(1f))
-                    }
+        LazyColumn(
+            state = state,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = contentPadding,
+            verticalArrangement = verticalArrangement
+        ) {
+            items(rows, key = { it.first().key }) { row ->
+                if (row.first().fullSpan || columns == 1) row.first().content()
+                else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { section -> Box(Modifier.weight(1f)) { key(section.key) { section.content() } } }
+                    if (row.size < columns) Spacer(Modifier.weight(1f))
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SectionList(sections: List<MusicSection>, state: LazyListState, padding: PaddingValues, arrangement: Arrangement.Vertical) {
-    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = padding, verticalArrangement = arrangement) {
-        items(sections, key = { it.key }) { it.content() }
     }
 }

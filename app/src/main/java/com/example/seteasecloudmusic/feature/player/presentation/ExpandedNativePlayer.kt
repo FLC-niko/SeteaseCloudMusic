@@ -192,7 +192,7 @@ internal fun ExpandedNativePlayerContent(
             PlayerBackdrop(track, isPlaying = playing)
         }
 
-        val isPhoneLandscape = isLandscape && !window.isBook && !window.isTabletop
+        val isPhoneLandscape = isLandscape
         val layoutDirection = LocalLayoutDirection.current
         val cutoutPadding = WindowInsets.displayCutout.asPaddingValues()
         val symmetricCutoutHorizontal = maxOf(
@@ -228,8 +228,7 @@ internal fun ExpandedNativePlayerContent(
             Box(
                 modifier = Modifier
                     .zIndex(3f)
-                    .align(if (window.isBook) Alignment.TopEnd else Alignment.TopCenter)
-                    .padding(end = if (window.isBook) 20.dp else 0.dp)
+                    .align(Alignment.TopCenter)
                     .testTag("player_close")
                     .size(width = 124.dp, height = 28.dp)
                     .clickable(
@@ -279,10 +278,7 @@ internal fun ExpandedNativePlayerContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = if (isPhoneLandscape) phoneLandscapeHorizontalPadding else 0.dp),
-                primaryFraction = when {
-                    window.isTabletop -> 0.44f
-                    else -> 0.47f
-                },
+                primaryFraction = 0.47f,
                 gap = if (isPhoneLandscape) 20.dp else 24.dp,
                 primary = {
                     BoxWithConstraints(
@@ -299,7 +295,7 @@ internal fun ExpandedNativePlayerContent(
                     ) {
                         val coverSize = minOf(
                             if (isPhoneLandscape) maxWidth else maxWidth - 4.dp,
-                            maxHeight * (if (window.isTabletop) 0.90f else 0.94f),
+                            maxHeight * 0.94f,
                             480.dp
                         ).coerceAtLeast(0.dp)
                         val coverCornerRadius = if (coverSize < 240.dp) 14.dp else 16.dp

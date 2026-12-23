@@ -120,7 +120,7 @@ app/src/main/java/com/example/seteasecloudmusic/
 
 - [开发必看](app/src/main/java/com/example/seteasecloudmusic/开发必看.md) · [Hilt 注入判断指南](app/src/main/java/com/example/seteasecloudmusic/HILT_GUIDELINES.md)
 - [UI 与 iOS 26 液态玻璃设计规范](APPLE_MUSIC_DESIGN_SPEC.md)
-- [iPhone Duo 布局对齐](docs/iPhone-Duo官方方案对齐.md) · [折叠屏适配](docs/折叠屏适配.md) · [折叠屏液态玻璃优化](docs/折叠屏液态玻璃优化.md)
+- [折叠屏与大屏自适应布局](docs/折叠屏适配.md) · [折叠屏液态玻璃优化](docs/折叠屏液态玻璃优化.md)
 - [后台模拟器与 ADB 调试](docs/后台模拟器调试.md) · [Pura 70 Pro 卓易通一键部署](docs/真机部署-Pura70-卓易通.md)
 
 ## 致谢

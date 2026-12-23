@@ -167,7 +167,6 @@ fun PlaylistDetailScreen(
     isTransitioning: Boolean = false
 ) {
     val bottom = LocalContentBottomPadding.current
-    val window = LocalAdaptiveWindow.current
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
 
@@ -387,8 +386,8 @@ fun PlaylistDetailScreen(
     val deviceCorners = rememberDeviceCornerRadius()
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        // 双栏分屏布局断点（宽度 >= 720dp 且高度 >= 360dp，或折叠屏书本/桌面形态）
-        val split = !embedded && ((maxWidth >= 720.dp && maxHeight >= 360.dp) || window.isBook || window.isTabletop)
+        // 宽屏双栏分屏布局断点（宽度 >= 660dp 且高度 >= 480dp，与 showDetailAlongside 一致）
+        val split = !embedded && maxWidth >= 660.dp && maxHeight >= 480.dp
         val expandedDark = isDark
         val paneDark = isDark
         val isCardMode = !embedded && !split
@@ -561,9 +560,6 @@ fun PlaylistDetailScreen(
                                     )
                                 ) {
                                 item(key = "detail_title") {
-                                    if (split && window.isTabletop) {
-                                        PlaylistHeroAppleMusicSection(currentDetail, onPlayAll, isDark = paneDark, showArtwork = false)
-                                    }
                                     if (embedded) {
                                         MusicPaneHeader(currentDetail.displayTitle,
                                             "${currentDetail.trackCount.coerceAtLeast(currentDetail.tracks.size)} 首歌曲", onClose,
@@ -697,77 +693,57 @@ fun PlaylistDetailScreen(
                             Modifier.fillMaxSize().testTag("expanded_playlist_panes"),
                             primaryFraction = 0.44f, // 双栏分屏主栏（封面区）宽度占比
                             primary = {
-                                if (window.isTabletop) {
-                                    Column(Modifier.fillMaxSize().padding(top = statusBarHeight)) {
-                                        ExpandedPlaylistToolbar(expandedDark, onClose = onClose) { showMoreSheet = true }
-                                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                            val mediaHeight = maxHeight
-                                            // 桌面折叠形态下按可用高度反推封面最大宽度，上限 560dp
-                                            val cap = when (currentStyle) {
-                                                PlaylistDetailStyle.APPLE_MUSIC -> ((maxHeight - 22.dp) / 0.88f).coerceAtLeast(96.dp)
-                                                PlaylistDetailStyle.POSTER_WALL,
-                                                PlaylistDetailStyle.FULL_COVER -> (maxHeight - 8.dp).coerceAtLeast(96.dp)
-                                                PlaylistDetailStyle.DYNAMIC_POSTER_WALL -> 560.dp
-                                            }.coerceAtMost(560.dp)
-                                            Box(Modifier.widthIn(max = cap).fillMaxWidth()) {
-                                                RenderPlaylistHero(currentStyle, currentDetail, heroMaskColor, onPlayAll,
-                                                    isDark = expandedDark, expanded = true, mediaOnly = true, artworkHeight = mediaHeight)
-                                            }
+                                val primaryScrollState = rememberScrollState()
+                                val primaryBgState = rememberUpdatedState(solidBackgroundColor)
+                                val primaryTopBackdrop = rememberLayerBackdrop {
+                                    drawRect(primaryBgState.value)
+                                    drawContent()
+                                }
+                                val primaryBlurAlpha by remember(primaryScrollState, density) {
+                                    val fadeDistancePx = with(density) { 40.dp.toPx().coerceAtLeast(1f) } // 分屏左栏顶部模糊渐显滚动距离
+                                    derivedStateOf {
+                                        (primaryScrollState.value / fadeDistancePx).coerceIn(0f, 1f)
+                                    }
+                                }
+                                Box(Modifier.fillMaxSize()) {
+                                    Column(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .layerBackdrop(primaryTopBackdrop)
+                                            .verticalScroll(primaryScrollState)
+                                            .padding(
+                                                start = 20.dp,
+                                                end = 20.dp,
+                                                top = statusBarHeight + 68.dp,
+                                                bottom = bottom + 16.dp
+                                            ),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(Modifier.widthIn(max = 560.dp).fillMaxWidth()) { // 分屏左栏封面区最大宽度上限
+                                            RenderPlaylistHero(
+                                                currentStyle, currentDetail, heroMaskColor,
+                                                onPlayAll, isDark = expandedDark, expanded = true
+                                            )
                                         }
                                     }
-                                } else {
-                                    val primaryScrollState = rememberScrollState()
-                                    val primaryBgState = rememberUpdatedState(solidBackgroundColor)
-                                    val primaryTopBackdrop = rememberLayerBackdrop {
-                                        drawRect(primaryBgState.value)
-                                        drawContent()
-                                    }
-                                    val primaryBlurAlpha by remember(primaryScrollState, density) {
-                                        val fadeDistancePx = with(density) { 40.dp.toPx().coerceAtLeast(1f) } // 分屏左栏顶部模糊渐显滚动距离
-                                        derivedStateOf {
-                                            (primaryScrollState.value / fadeDistancePx).coerceIn(0f, 1f)
-                                        }
-                                    }
-                                    Box(Modifier.fillMaxSize()) {
-                                        Column(
-                                            Modifier
-                                                .fillMaxSize()
-                                                .layerBackdrop(primaryTopBackdrop)
-                                                .verticalScroll(primaryScrollState)
-                                                .padding(
-                                                    start = 20.dp,
-                                                    end = 20.dp,
-                                                    top = statusBarHeight + 68.dp,
-                                                    bottom = bottom + 16.dp
-                                                ),
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Box(Modifier.widthIn(max = 560.dp).fillMaxWidth()) { // 分屏左栏封面区最大宽度上限
-                                                RenderPlaylistHero(
-                                                    currentStyle, currentDetail, heroMaskColor,
-                                                    onPlayAll, isDark = expandedDark, expanded = true
-                                                )
-                                            }
-                                        }
-                                        ProgressiveTopBlur(
-                                            backdrop = primaryTopBackdrop,
-                                            totalHeight = statusBarHeight + 82.dp,
-                                            statusBarHeight = statusBarHeight,
-                                            modifier = Modifier.align(Alignment.TopCenter),
-                                            alphaProvider = { primaryBlurAlpha },
-                                            // 分屏左栏顶部渐进模糊三层半径（dp）
-                                            deepBlurRadius = 22.dp,
-                                            mediumBlurRadius = 11.dp,
-                                            shallowBlurRadius = 4.dp
-                                        )
-                                        Box(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = statusBarHeight)
-                                                .align(Alignment.TopCenter)
-                                        ) {
-                                            ExpandedPlaylistToolbar(expandedDark, primaryTopBackdrop, onClose) { showMoreSheet = true }
-                                        }
+                                    ProgressiveTopBlur(
+                                        backdrop = primaryTopBackdrop,
+                                        totalHeight = statusBarHeight + 82.dp,
+                                        statusBarHeight = statusBarHeight,
+                                        modifier = Modifier.align(Alignment.TopCenter),
+                                        alphaProvider = { primaryBlurAlpha },
+                                        // 分屏左栏顶部渐进模糊三层半径（dp）
+                                        deepBlurRadius = 22.dp,
+                                        mediumBlurRadius = 11.dp,
+                                        shallowBlurRadius = 4.dp
+                                    )
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = statusBarHeight)
+                                            .align(Alignment.TopCenter)
+                                    ) {
+                                        ExpandedPlaylistToolbar(expandedDark, primaryTopBackdrop, onClose) { showMoreSheet = true }
                                     }
                                 }
                             },

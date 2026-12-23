@@ -70,8 +70,8 @@ fun PlaylistQueueSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                // 窄屏竖屏占屏幕高度 72%，宽屏或折叠屏展开态铺满容器高度
-                .fillMaxHeight(if (LocalAdaptiveWindow.current.width >= 600.dp || LocalAdaptiveWindow.current.separatingFold != null) 1f else 0.72f)
+                // 窄屏竖屏占屏幕高度 72%，宽屏铺满容器高度
+                .fillMaxHeight(if (LocalAdaptiveWindow.current.isRegularWidth) 1f else 0.72f)
                 .navigationBarsPadding()
         ) {
             // 头部标题与控制栏

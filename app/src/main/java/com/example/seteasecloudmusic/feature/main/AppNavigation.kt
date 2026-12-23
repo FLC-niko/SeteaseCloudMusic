@@ -313,7 +313,7 @@ fun AppNavigation(
         }
     }
 
-    LaunchedEffect(window.width, window.height, window.separatingFold) {
+    LaunchedEffect(window.width, window.height) {
         miniPlayerBoundsRef.container = null
         miniPlayerBoundsRef.artwork = null
         frozenOpeningContainerBounds = null
@@ -636,7 +636,6 @@ fun AppNavigation(
             derivedStateOf { bottomChromeHideProgressState.value < 0.999f }
         }
         if (!useRail && isBottomChromeVisible) {
-        AdaptiveOverlayPane(Modifier.fillMaxSize().zIndex(2f)) {
         BoxWithConstraints(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -1027,8 +1026,6 @@ fun AppNavigation(
                 }
             }
         }
-
-        }
         }
 
         // 迷你播放条常规态距底部偏移（底栏高度 + 间距 + 键盘偏移）
@@ -1044,7 +1041,6 @@ fun AppNavigation(
             } else {
                 false
             }
-            AdaptiveOverlayPane(Modifier.fillMaxSize().zIndex(1f)) {
             SearchMiniPlayerBar(
                 backdrop = backdrop,
                 cornerRadius = if (useRail) 30.dp else cornerRadius,
@@ -1111,8 +1107,6 @@ fun AppNavigation(
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
             )
-        }
-
         }
         if (useRail && !showNowPlaying) {
             MusicNavigationRail(selectedIndexState.intValue, { index ->

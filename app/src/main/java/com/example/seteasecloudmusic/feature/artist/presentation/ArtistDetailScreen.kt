@@ -279,7 +279,6 @@ fun ArtistDetailScreen(
     val hasActivePlaylist = uiState.activePlaylistDetail != null
     ArtistLightStatusBarEffect(isDark = isDark)
 
-    val window = LocalAdaptiveWindow.current
     val bottom = LocalContentBottomPadding.current
     val density = LocalDensity.current
     val navigationScroll = LocalNavigationScrollState.current
@@ -366,8 +365,8 @@ fun ArtistDetailScreen(
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize()
     ) {
-        // 宽屏或折叠屏展开/桌面形态下切换为双栏布局（宽度 >= 720dp 且高度 >= 360dp）
-        val split = (maxWidth >= 720.dp && maxHeight >= 360.dp) || window.isBook || window.isTabletop
+        // 宽屏下切换为双栏布局（宽度 >= 660dp 且高度 >= 480dp，与 showDetailAlongside 一致）
+        val split = maxWidth >= 660.dp && maxHeight >= 480.dp
         val isCardMode = !split
         val fullWidthPx = with(density) { maxWidth.toPx() }
         // 预测性返回位移判定阈值（px）

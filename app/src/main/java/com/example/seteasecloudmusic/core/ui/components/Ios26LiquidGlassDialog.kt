@@ -66,8 +66,8 @@ fun Ios26LiquidGlassDialog(
         summaryColor = colors.textSecondary,
         backgroundColor = if (isDark) Color.Black else Color.White,
         onDismissRequest = onDismissRequest,
-        // 宽度 >= 600.dp 或存在折叠屏分离折痕时使用大屏居中样式
-        largeScreen = window.width >= 600.dp || window.separatingFold != null,
+        // 宽度 >= 600.dp 时使用大屏居中样式
+        largeScreen = window.isRegularWidth,
         modifier = modifier
     ) {
         Column(

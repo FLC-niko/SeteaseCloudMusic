@@ -588,7 +588,6 @@ private fun SearchResultsList(
 ) {
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
-    val window = LocalAdaptiveWindow.current
     val renderRow: @Composable (SearchRowItem) -> Unit = { item ->
             when (item) {
                 is SearchRowItem.Song -> SongRow(
@@ -649,10 +648,10 @@ private fun SearchResultsList(
                 }
             }
         }
-        // 大屏双栏阈值：折叠屏展开/桌面模式或宽度 >= 720.dp 且含混合结果时拆分为左卡片右列表
-        if (window.isBook || window.isTabletop || (maxWidth >= 720.dp && mixedResults && !artworkGrid)) {
-            val leading = if (mixedResults) items.filterNot { it is SearchRowItem.Song } else items.take((items.size + 1) / 2)
-            val trailing = if (mixedResults) items.filterIsInstance<SearchRowItem.Song>() else items.drop((items.size + 1) / 2)
+        // 大屏双栏阈值：宽度 >= 660.dp、高度 >= 480.dp 且含混合结果时拆分为左卡片右列表
+        if (maxWidth >= 660.dp && maxHeight >= 480.dp && mixedResults && !artworkGrid) {
+            val leading = items.filterNot { it is SearchRowItem.Song }
+            val trailing = items.filterIsInstance<SearchRowItem.Song>()
             AdaptiveTwoPane(Modifier.fillMaxSize(), primaryFraction = 0.42f, // 双栏模式下左侧卡片区宽度占比
                 primary = {
                     LazyColumn(

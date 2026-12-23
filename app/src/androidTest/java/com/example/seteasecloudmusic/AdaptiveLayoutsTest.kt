@@ -156,7 +156,6 @@ class AdaptiveLayoutsTest {
                 androidx.test.espresso.Espresso.pressBack()
                 compose.onNodeWithContentDescription("打开账户").performClick()
                 compose.onNodeWithText("Setease 账户").assertExists()
-                assertAwayFromFold("account_glass_surface")
                 capture("$label-chrome-account")
                 val fixtureOrigin = compose.onNodeWithTag("fixture").fetchSemanticsNode().boundsInRoot.topLeft
                 compose.onNodeWithTag("fixture").performTouchInput { click(underlyingCenter - fixtureOrigin) }
@@ -178,9 +177,6 @@ class AdaptiveLayoutsTest {
                     assertEquals("Expanded detail must own the full content width", root.width, surface.width, 1f)
                     compose.onNodeWithTag("expanded_playlist_panes").assertExists()
                     compose.onNodeWithTag("playlist_hero").assertExists()
-                    if (windowInfo?.isTabletop == true) compose.onNodeWithText("播放").assertIsDisplayed()
-                    assertAwayFromFold("adaptive_primary")
-                    assertAwayFromFold("adaptive_secondary")
                     listOf("home_detail_panes", "radio_detail_panes", "mine_detail_panes").forEach { tag ->
                         compose.onNodeWithTag(tag).assertDoesNotExist()
                     }
@@ -189,7 +185,6 @@ class AdaptiveLayoutsTest {
                 compose.onNodeWithText("\u6b4c\u5355\u58c1\u7eb8").performClick()
                 compose.waitForIdle()
                 PlaylistDetailStyle.values().forEach { compose.onNodeWithText(it.title).assertExists() }
-                assertAwayFromFold("adaptive_modal_surface")
                 capture("$label-$name-styles")
                 compose.onNodeWithText("\u5173\u95ed").performScrollTo().performClick()
             }
@@ -200,30 +195,19 @@ class AdaptiveLayoutsTest {
                 }
             }
             if (name == "native_music") {
-                compose.onNodeWithTag(if (windowInfo?.useExpandedPlayer == true) "player_two_column" else "player_stacked").assertExists()
-                compose.onNodeWithContentDescription("切换播放模式").assertExists().assertIsEnabled()
                 val info = requireNotNull(windowInfo)
-                if (info.useExpandedPlayer) {
-                    listOf("player_media", "player_controls", "player_track_caption", "player_close").forEach(::assertAwayFromFold)
-                    if (info.isTabletop) {
-                        val media = compose.onNodeWithTag("player_media").fetchSemanticsNode().boundsInWindow
-                        val controls = compose.onNodeWithTag("player_controls").fetchSemanticsNode().boundsInWindow
-                        val caption = compose.onNodeWithTag("player_track_caption").fetchSemanticsNode().boundsInWindow
-                        assertTrue("Media must stay above the tabletop fold", media.bottom <= info.separatingFold!!.top + 1f)
-                        assertTrue("All playback actions must stay below the tabletop fold", minOf(controls.top, caption.top) >= info.separatingFold!!.bottom - 1f)
-                    }
-                }
+                val isTwoColumnPlayer = if (info.useAmllTabletPlayer) info.width >= info.height else info.useExpandedPlayer
+                compose.onNodeWithTag(if (isTwoColumnPlayer) "player_two_column" else "player_stacked").assertExists()
+                compose.onNodeWithContentDescription("切换播放模式").assertExists().assertIsEnabled()
                 val needsScroll = info.useExpandedPlayer && !info.useAmllTabletPlayer
                 if (needsScroll) compose.onNodeWithContentDescription("待播清单").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithContentDescription("待播清单").performClick()
                 compose.onNodeWithText("播放列表").assertExists()
-                if (windowInfo?.isRegularWidth == true || windowInfo?.separatingFold != null) assertAwayFromFold("adaptive_modal_surface")
                 capture("$label-native-queue")
                 androidx.test.espresso.Espresso.pressBack()
                 if (needsScroll) compose.onNodeWithText("Hi-Res", substring = true).performScrollTo().assertIsDisplayed()
                 compose.onNodeWithText("Hi-Res", substring = true).performClick()
                 compose.onNodeWithText("选择播放音质").assertExists()
-                if (windowInfo?.isRegularWidth == true || windowInfo?.separatingFold != null) assertAwayFromFold("adaptive_modal_surface")
                 capture("$label-native-quality")
                 androidx.test.espresso.Espresso.pressBack()
                 if (needsScroll) compose.onNodeWithContentDescription("歌词").performScrollTo().assertIsDisplayed()
@@ -231,17 +215,15 @@ class AdaptiveLayoutsTest {
                 compose.waitForIdle()
                 compose.mainClock.advanceTimeBy(1_000L)
                 compose.waitForIdle()
-                if (!info.useExpandedPlayer) {
+                if (!isTwoColumnPlayer) {
                     val cover = compose.onNodeWithContentDescription("专辑封面").fetchSemanticsNode().boundsInWindow
                     val maxHeaderCoverDp = if (info.useAmllTabletPlayer) 98f else 55f
                     assertTrue("Lyrics artwork must finish moving into its compact header", cover.width <= maxHeaderCoverDp * compose.activity.resources.displayMetrics.density)
                 }
                 capture("$label-native-lyrics")
                 val lyricsState = SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "歌词")
-                compose.onNodeWithTag(if (info.useExpandedPlayer) "player_two_column" else "player_stacked").assert(lyricsState)
-                if (info.useExpandedPlayer) {
-                    assertAwayFromFold("player_track_caption")
-                    assertAwayFromFold("player_controls")
+                compose.onNodeWithTag(if (isTwoColumnPlayer) "player_two_column" else "player_stacked").assert(lyricsState)
+                if (isTwoColumnPlayer) {
                     val bar = compose.onNodeWithTag(
                         if (info.useAmllTabletPlayer) "fixture" else "player_controls"
                     ).fetchSemanticsNode().boundsInWindow
@@ -253,7 +235,6 @@ class AdaptiveLayoutsTest {
                     }
                     compose.onNodeWithContentDescription("更多操作").assertIsDisplayed().performClick()
                     compose.onNodeWithText("下一首播放").assertExists()
-                    assertAwayFromFold("adaptive_modal_surface")
                     capture("$label-native-more")
                     androidx.test.espresso.Espresso.pressBack()
                 }
@@ -290,7 +271,7 @@ class AdaptiveLayoutsTest {
         try {
             compose.activityRule.scenario.onActivity { activity ->
                 activity.setContent {
-                    val info = AdaptiveWindowInfo(851.dp, 883.dp, isFoldable = true)
+                    val info = AdaptiveWindowInfo(851.dp, 883.dp)
                     SideEffect { windowInfo = info }
                     MiuixTheme {
                         val background = rememberLayerBackdrop { drawContent() }
@@ -346,7 +327,7 @@ class AdaptiveLayoutsTest {
         var width by mutableStateOf(800.dp)
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                val info = AdaptiveWindowInfo(width, 740.dp, isFoldable = true)
+                val info = AdaptiveWindowInfo(width, 740.dp)
                 SideEffect { windowInfo = info }
                 MiuixTheme {
                     val background = rememberLayerBackdrop { drawContent() }
@@ -370,7 +351,7 @@ class AdaptiveLayoutsTest {
             compose.waitForIdle()
             compose.onNodeWithTag("playlist_hero").assertExists()
             assertEquals(playlist.id, selected?.id)
-            if (size >= 720.dp) compose.onNodeWithTag("expanded_playlist_surface").assertExists()
+            if (size >= 660.dp) compose.onNodeWithTag("expanded_playlist_surface").assertExists()
             else compose.onNodeWithTag("expanded_playlist_surface").assertDoesNotExist()
         }
         compose.onNodeWithContentDescription("返回").performClick()
@@ -444,7 +425,7 @@ class AdaptiveLayoutsTest {
         var embedded by mutableStateOf(false)
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                val info = AdaptiveWindowInfo(width, 740.dp, isFoldable = true)
+                val info = AdaptiveWindowInfo(width, 740.dp)
                 SideEffect { windowInfo = info }
                 MiuixTheme {
                     val background = rememberLayerBackdrop { drawContent() }
@@ -628,7 +609,7 @@ class AdaptiveLayoutsTest {
         var selected by mutableIntStateOf(0)
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                CompositionLocalProvider(LocalAdaptiveWindow provides AdaptiveWindowInfo(800.dp, 420.dp, isFoldable = true)) {
+                CompositionLocalProvider(LocalAdaptiveWindow provides AdaptiveWindowInfo(800.dp, 420.dp)) {
                     val background = rememberLayerBackdrop { drawContent() }
                     Box(Modifier.width(84.dp).height(350.dp)) {
                         MusicNavigationRail(selected, { selected = it }, background)
@@ -648,8 +629,8 @@ class AdaptiveLayoutsTest {
     @Test fun splitWindowKeepsControlsOnItsLeftOuterEdge() {
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                CompositionLocalProvider(LocalAdaptiveWindow provides AdaptiveWindowInfo(500.dp, 800.dp,
-                    isFoldable = true, sideControlsAtStart = true)) {
+                CompositionLocalProvider(LocalAdaptiveWindow provides AdaptiveWindowInfo(800.dp, 500.dp,
+                    sideControlsAtStart = true)) {
                     AppNavigation()
                 }
             }
@@ -666,8 +647,8 @@ class AdaptiveLayoutsTest {
         val tracks = fixtures()
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                val info = if (wide) AdaptiveWindowInfo(800.dp, 500.dp, isFoldable = true)
-                    else AdaptiveWindowInfo(500.dp, 800.dp, isFoldable = true)
+                val info = if (wide) AdaptiveWindowInfo(800.dp, 500.dp)
+                    else AdaptiveWindowInfo(500.dp, 800.dp)
                 val lyrics = com.example.seteasecloudmusic.feature.player.util.LyricParser.parseLyricResponse(
                     Lyrics(lrc = LyricContent(lyric = "[00:00.00]在城市的另一边")))
                 CompositionLocalProvider(LocalAdaptiveWindow provides info) {
@@ -718,64 +699,21 @@ class AdaptiveLayoutsTest {
         compose.onNodeWithText("Section 13").assertIsDisplayed()
     }
 
-    @Test fun secondaryFeedKeepsItsAnchorAfterFoldingEnds() {
-        var folded by mutableStateOf(true)
-        compose.activityRule.scenario.onActivity { activity ->
-            activity.setContent {
-                val density = androidx.compose.ui.platform.LocalDensity.current
-                val hinge = with(density) { Rect(390.dp.toPx(), 0f, 410.dp.toPx(), 900.dp.toPx()) }
-                CompositionLocalProvider(LocalAdaptiveWindow provides AdaptiveWindowInfo(800.dp, 900.dp, if (folded) hinge else null, false)) {
-                    AdaptiveSectionColumn(Modifier.fillMaxSize()) {
-                        repeat(30) { index ->
-                            item(key = "section_$index") {
-                                top.yukonga.miuix.kmp.basic.Text("Section $index", Modifier.fillMaxWidth().height(180.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        compose.onAllNodes(hasScrollToIndexAction()).onLast().performScrollToIndex(8)
-        compose.waitForIdle()
-        compose.onNodeWithText("Section 17").assertIsDisplayed()
-        compose.runOnUiThread { folded = false }
-        compose.waitForIdle()
-        compose.onNodeWithText("Section 17").assertIsDisplayed()
-    }
-
-    @Test fun separatingFoldKeepsBothPanesClearOfHinge() {
-        var horizontal by mutableStateOf(false)
+    @Test fun twoPaneSplitsHorizontallyWithGap() {
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val density = androidx.compose.ui.platform.LocalDensity.current.density
-                    val fold = if (horizontal) Rect(0f, maxHeight.value * density / 2 - 10, maxWidth.value * density, maxHeight.value * density / 2 + 10)
-                        else Rect(maxWidth.value * density / 2 - 10, 0f, maxWidth.value * density / 2 + 10, maxHeight.value * density)
-                    CompositionLocalProvider(LocalAdaptiveWindow provides AdaptiveWindowInfo(maxWidth, maxHeight, fold, horizontal)) {
+                    CompositionLocalProvider(LocalAdaptiveWindow provides AdaptiveWindowInfo(maxWidth, maxHeight)) {
                         AdaptiveTwoPane(Modifier.fillMaxSize(), primary = {}, secondary = {})
                     }
                 }
             }
         }
         compose.waitForIdle()
-        var primary = compose.onNodeWithTag("adaptive_primary").fetchSemanticsNode().boundsInRoot
-        var secondary = compose.onNodeWithTag("adaptive_secondary").fetchSemanticsNode().boundsInRoot
-        assertTrue("Book panes must leave the hinge clear", primary.right + 20 <= secondary.left)
-        compose.runOnUiThread { horizontal = true }
-        compose.waitForIdle()
-        primary = compose.onNodeWithTag("adaptive_primary").fetchSemanticsNode().boundsInRoot
-        secondary = compose.onNodeWithTag("adaptive_secondary").fetchSemanticsNode().boundsInRoot
-        assertTrue("Tabletop panes must leave the hinge clear", primary.bottom + 20 <= secondary.top)
-        assertTrue(primary.height > 0 && secondary.height > 0)
-    }
-
-    private fun assertAwayFromFold(tag: String) {
-        val info = windowInfo ?: return
-        val fold = info.separatingFold ?: return
-        val bounds = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
-        assertTrue("$tag must avoid the fold: $bounds / $fold",
-            if (info.horizontalFold) bounds.bottom <= fold.top + 1f || bounds.top >= fold.bottom - 1f
-            else bounds.right <= fold.left + 1f || bounds.left >= fold.right - 1f)
+        val primary = compose.onNodeWithTag("adaptive_primary").fetchSemanticsNode().boundsInRoot
+        val secondary = compose.onNodeWithTag("adaptive_secondary").fetchSemanticsNode().boundsInRoot
+        assertTrue("Two panes must remain separated horizontally", primary.right + 10 <= secondary.left)
+        assertTrue(primary.width > 0 && secondary.width > 0)
     }
 
     private fun capture(name: String) {
@@ -804,12 +742,10 @@ class AdaptiveLayoutsTest {
         when (label) {
             "outer", "outer-large-font" -> {
                 assertTrue("Outer panel must be portrait: $info", info.width < 600.dp && info.height > info.width)
-                assertTrue("Foldable cover must expose side controls on a fresh activity", info.isFoldable && info.useNavigationRail)
+                assertFalse("Outer portrait panel must use phone bottom dock", info.useNavigationRail)
             }
             "outer-landscape" -> assertTrue("Outer landscape must actually be short and wide: $info", info.height < 600.dp && info.width > info.height)
             "landscape" -> assertTrue("Inner landscape must be wide: $info", info.width > info.height && info.height >= 600.dp)
-            "book" -> assertTrue("Book posture must expose a vertical separating fold: $info", info.isBook)
-            "tabletop" -> assertTrue("Tabletop must expose a horizontal separating fold: $info", info.isTabletop)
             "resized" -> assertTrue("Resized window must be compact: $info", info.width < 600.dp)
         }
         if (label?.endsWith("large-font") == true) assertEquals(1.5f, currentFontScale, 0.01f)
@@ -907,7 +843,7 @@ private fun FixturePage(page: String, tracks: List<Track>, playlistCount: Int = 
             }
             "quality" -> AudioQualitySelectionSheet(com.example.seteasecloudmusic.core.settings.OnlineAudioQuality.STANDARD, {}, {})
             "queue" -> PlaylistQueueSheet(PlaybackState(PlayerStatus.PAUSED, tracks[0], queueTracks = tracks, currentQueueIndex = 0), {}, {}, {}, {}, {})
-            "qr" -> AdaptiveOverlayPane(Modifier.fillMaxSize().systemBarsPadding()) {
+            "qr" -> Box(Modifier.fillMaxSize().systemBarsPadding()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
                     Column(Modifier.widthIn(max = 560.dp).fillMaxSize().padding(20.dp)) {
                         val image = android.util.Base64.encodeToString(File(java.net.URI(tracks[0].coverUrl!!)).readBytes(), android.util.Base64.NO_WRAP)
@@ -919,7 +855,7 @@ private fun FixturePage(page: String, tracks: List<Track>, playlistCount: Int = 
             "account", "settings", "captcha" -> {
                 val vm: AuthViewModel = hiltViewModel()
                 LaunchedEffect(page) { if (page == "captcha") vm.onCaptchaPanelOpened() else vm.onBackToMethods() }
-                AdaptiveOverlayPane(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
                         AccountLoginSheetContent({}, Modifier.widthIn(max = 560.dp).fillMaxSize(), viewModel = vm)
                     }
