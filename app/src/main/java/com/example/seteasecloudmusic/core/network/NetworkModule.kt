@@ -49,7 +49,8 @@ class NetworkModule {
     fun provideHttpClient(
         @ApplicationContext context: Context,
         settingsManager: PlayerSettingsManager,
-        networkMonitor: NetworkMonitor
+        networkMonitor: NetworkMonitor,
+        connectionPoolRegistry: HttpConnectionPoolRegistry
     ): OkHttpClient {
         // 外部公网 IP 探测专用客户端：使用较短超时（2 秒）避免阻塞常规接口
         val ipProbeClient = OkHttpClient.Builder()
@@ -211,13 +212,19 @@ class NetworkModule {
             }
         }
 
-        // 本地直连上游请求客户端（连接 10s / 读写 15s）
+        // 本地直连上游请求客户端：使用 30 秒短保活连接池并接入切网/重试驱逐，
+        // 避免后台播放数分钟后复用已被服务端/VPN/NAT 静默断开的半开连接导致 15s 读超时
+        val upstreamConnectionPool = connectionPoolRegistry.register(
+            HttpConnectionPoolRegistry.createShortLivedPool()
+        )
         val upstreamClient = OkHttpClient.Builder()
             .dispatcher(apiDispatcher)
+            .connectionPool(upstreamConnectionPool)
             .dns(smartDns)
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .addInterceptor(upstreamLoggingInterceptor)
             .build()
 
@@ -238,12 +245,17 @@ class NetworkModule {
             }
         )
 
+        val mainConnectionPool = connectionPoolRegistry.register(
+            HttpConnectionPoolRegistry.createShortLivedPool()
+        )
         return OkHttpClient.Builder()
             .dispatcher(apiDispatcher)
+            .connectionPool(mainConnectionPool)
             .dns(smartDns)
             .connectTimeout(10, TimeUnit.SECONDS) // 主客户端连接超时（秒）
             .readTimeout(15, TimeUnit.SECONDS)    // 主客户端读取超时（秒）
             .writeTimeout(15, TimeUnit.SECONDS)   // 主客户端写入超时（秒）
+            .retryOnConnectionFailure(true)
             // 仅在外部代理模式下附带稳定的国内真实 IP；本地直连保持设备真实网络出口
             .addInterceptor(proxyRealIpInterceptor)
             // 先补公共请求头，确保后续拦截器拿到的是完整请求

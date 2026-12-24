@@ -5,8 +5,10 @@ import com.example.seteasecloudmusic.core.model.Track
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 /**
  * 相邻曲目静默预加载协作者：
@@ -19,6 +21,8 @@ internal class TrackPrefetchCoordinator(
     private val trackPlaybackPreparer: TrackPlaybackPreparer,
     private val stateProvider: () -> PlaybackState,
     private val lastHistoryIndexProvider: () -> Int?,
+    private val plannedNextShuffleIndexProvider: () -> Int? = { null },
+    private val onRetryableFailure: () -> Unit = {},
     private val onTrackPrepared: (index: Int, preparedTrack: Track) -> Unit
 ) {
     private var prefetchJob: Job? = null
@@ -54,7 +58,9 @@ internal class TrackPrefetchCoordinator(
                 PlaybackMode.SHUFFLE -> {
                     if (queue.size > 1) {
                         val candidates = queue.indices.filter { it != currentIndex }
-                        val nextRandom = candidates.random()
+                        val plannedNext = plannedNextShuffleIndexProvider()
+                            ?.takeIf { it in queue.indices && it != currentIndex }
+                        val nextRandom = plannedNext ?: candidates.random()
                         prefetchAt(queue, nextRandom, requestId)
                     }
                     val lastHistoryIndex = lastHistoryIndexProvider()
@@ -67,10 +73,33 @@ internal class TrackPrefetchCoordinator(
     }
 
     private suspend fun prefetchAt(queue: List<Track>, index: Int, requestId: Long) {
-        val result = runCatchingCancellable { trackPlaybackPreparer(queue[index]) }.getOrNull()
-        result?.onSuccess { preparedTrack ->
+        val target = queue[index]
+        val firstAttempt = runCatchingCancellable { trackPlaybackPreparer(target) }.getOrNull()
+        val finalResult = if (firstAttempt?.isFailure == true &&
+            isTransientIoFailure(firstAttempt.exceptionOrNull()) &&
+            scope.isActive &&
+            requestId == prefetchRequestId
+        ) {
+            // 后台预热偶发网络抖动时，驱逐失效连接池并静默重试一次，避免切歌瞬间才冷拉直链
+            onRetryableFailure()
+            delay(PREFETCH_RETRY_DELAY_MS)
+            if (!scope.isActive || requestId != prefetchRequestId) return
+            runCatchingCancellable { trackPlaybackPreparer(target) }.getOrNull()
+        } else {
+            firstAttempt
+        }
+        finalResult?.onSuccess { preparedTrack ->
             if (!scope.isActive || requestId != prefetchRequestId) return@onSuccess
             onTrackPrepared(index, preparedTrack)
+        }
+    }
+
+    companion object {
+        private const val PREFETCH_RETRY_DELAY_MS = 2_000L
+
+        internal fun isTransientIoFailure(error: Throwable?): Boolean {
+            if (error == null) return false
+            return generateSequence(error) { it.cause }.any { it is IOException }
         }
     }
 }

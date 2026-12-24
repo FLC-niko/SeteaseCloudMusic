@@ -152,11 +152,17 @@ class BackgroundPlaybackLifecycleTest {
         assertTrue(MusicService.shouldShowPauseAction(playerPlayWhenReady = false, controllerStatus = PlayerStatus.BUFFERING))
         assertFalse(MusicService.shouldShowPauseAction(playerPlayWhenReady = false, controllerStatus = PlayerStatus.PLAYING))
         assertFalse(MusicService.shouldShowPauseAction(playerPlayWhenReady = false, controllerStatus = PlayerStatus.PAUSED))
+        assertFalse(MusicService.shouldShowPauseAction(playerPlayWhenReady = true, controllerStatus = PlayerStatus.ERROR))
+        assertFalse(MusicService.shouldShowPauseAction(playerPlayWhenReady = true, controllerStatus = PlayerStatus.ENDED))
+        assertFalse(MusicService.shouldShowPauseAction(playerPlayWhenReady = true, controllerStatus = PlayerStatus.IDLE))
 
         assertFalse(MusicService.shouldReleasePlaybackLocks(playerPlayWhenReady = false, controllerStatus = PlayerStatus.BUFFERING))
         assertFalse(MusicService.shouldReleasePlaybackLocks(playerPlayWhenReady = true, controllerStatus = PlayerStatus.PLAYING))
         assertTrue(MusicService.shouldReleasePlaybackLocks(playerPlayWhenReady = false, controllerStatus = PlayerStatus.PLAYING))
         assertTrue(MusicService.shouldReleasePlaybackLocks(playerPlayWhenReady = false, controllerStatus = PlayerStatus.PAUSED))
+        assertTrue(MusicService.shouldReleasePlaybackLocks(playerPlayWhenReady = true, controllerStatus = PlayerStatus.ERROR))
+        assertTrue(MusicService.shouldReleasePlaybackLocks(playerPlayWhenReady = true, controllerStatus = PlayerStatus.ENDED))
+        assertTrue(MusicService.shouldReleasePlaybackLocks(playerPlayWhenReady = true, controllerStatus = PlayerStatus.IDLE))
     }
 
     @Test
@@ -439,6 +445,12 @@ class BackgroundPlaybackLifecycleTest {
         assertFalse(MusicPlayerController.isRecoverablePlaybackError(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED))
 
         assertTrue(MusicPlayerController.isRecoverablePreparationError(IOException("timeout"), isOnline = true))
+        assertTrue(
+            MusicPlayerController.isRecoverablePreparationError(
+                RuntimeException("wrapped", java.net.SocketTimeoutException("read timed out")),
+                isOnline = true
+            )
+        )
         assertTrue(MusicPlayerController.isRecoverablePreparationError(IllegalStateException("offline"), isOnline = false))
         assertFalse(
             MusicPlayerController.isRecoverablePreparationError(
@@ -528,5 +540,85 @@ class BackgroundPlaybackLifecycleTest {
                 isPlayerPlayWhenReady = true
             )
         )
+    }
+
+    @Test
+    fun shouldSyncPlayerProgress_blocksPreviousTrackPositionLeakDuringTrackSwitchAndError() {
+        assertTrue(
+            MusicPlayerController.shouldSyncPlayerProgress(
+                status = PlayerStatus.PLAYING,
+                activeMediaId = "2002",
+                currentTrackId = 2002L
+            )
+        )
+        // ExoPlayer 仍加载着上一首歌 (1001)，而控制器已切到新歌 (2002)：严禁同步上一首歌的进度
+        assertFalse(
+            MusicPlayerController.shouldSyncPlayerProgress(
+                status = PlayerStatus.PLAYING,
+                activeMediaId = "1001",
+                currentTrackId = 2002L
+            )
+        )
+        assertFalse(
+            MusicPlayerController.shouldSyncPlayerProgress(
+                status = PlayerStatus.BUFFERING,
+                activeMediaId = "1001",
+                currentTrackId = 2002L
+            )
+        )
+        assertFalse(
+            MusicPlayerController.shouldSyncPlayerProgress(
+                status = PlayerStatus.ERROR,
+                activeMediaId = "1001",
+                currentTrackId = 2002L
+            )
+        )
+        assertFalse(
+            MusicPlayerController.shouldSyncPlayerProgress(
+                status = PlayerStatus.PAUSED,
+                activeMediaId = "2002",
+                currentTrackId = 2002L
+            )
+        )
+    }
+
+    @Test
+    fun resolveNextQueueIndexWithPlan_consumesPlannedShuffleIndexAndValidatesBounds() {
+        var fallbackPicked = false
+        val consumed = MusicPlayerController.resolveNextQueueIndexWithPlan(
+            queueSize = 5,
+            currentIndex = 1,
+            playbackMode = PlaybackMode.SHUFFLE,
+            isAutoAdvance = true,
+            plannedShuffleIndex = 4,
+            randomPicker = {
+                fallbackPicked = true
+                it.first()
+            }
+        )
+        assertEquals(4, consumed)
+        assertFalse(fallbackPicked)
+
+        // 若预选索引与当前曲目冲突或越界，则安全回退到正常随机抽取
+        val fallback = MusicPlayerController.resolveNextQueueIndexWithPlan(
+            queueSize = 5,
+            currentIndex = 1,
+            playbackMode = PlaybackMode.SHUFFLE,
+            isAutoAdvance = true,
+            plannedShuffleIndex = 1,
+            recentHistory = setOf(0, 2, 3),
+            randomPicker = { candidates -> candidates.first() }
+        )
+        assertEquals(4, fallback)
+
+        // 顺序模式下忽略随机预选索引
+        val sequential = MusicPlayerController.resolveNextQueueIndexWithPlan(
+            queueSize = 5,
+            currentIndex = 1,
+            playbackMode = PlaybackMode.SEQUENTIAL,
+            isAutoAdvance = true,
+            plannedShuffleIndex = 4
+        )
+        assertEquals(2, sequential)
     }
 }

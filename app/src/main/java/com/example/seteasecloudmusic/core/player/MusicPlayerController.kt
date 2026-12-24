@@ -18,6 +18,7 @@ import com.example.seteasecloudmusic.core.cache.PlaybackCacheManager
 import com.example.seteasecloudmusic.core.cache.SavedPlaybackState
 import com.example.seteasecloudmusic.core.model.Track
 import com.example.seteasecloudmusic.core.network.ApiHttpException
+import com.example.seteasecloudmusic.core.network.HttpConnectionPoolRegistry
 import com.example.seteasecloudmusic.core.network.NetworkMonitor
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -49,7 +50,8 @@ class MusicPlayerController @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val trackPlaybackPreparer: TrackPlaybackPreparer,
     private val playbackCacheManager: PlaybackCacheManager,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val connectionPoolRegistry: HttpConnectionPoolRegistry
 ) {
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -73,6 +75,8 @@ class MusicPlayerController @Inject constructor(
 
     // 历史播放足迹栈：记录实际听过的曲目顺序，切上一首时按真实顺序依次倒序返回
     private val playbackHistory = ArrayDeque<Int>()
+    // 随机播放模式下预先锁定的下一首队列索引，确保预加载的曲目与切歌实际播放的曲目一致
+    private var plannedNextShuffleIndex: Int? = null
     private var pendingPlayItem: Pair<MediaItem, Int>? = null
     private var isConnecting: Boolean = false
     private var reconnectRequested = false
@@ -105,6 +109,8 @@ class MusicPlayerController @Inject constructor(
         trackPlaybackPreparer = trackPlaybackPreparer,
         stateProvider = { _playbackState.value },
         lastHistoryIndexProvider = { playbackHistory.lastOrNull() },
+        plannedNextShuffleIndexProvider = { plannedNextShuffleIndex },
+        onRetryableFailure = { connectionPoolRegistry.evictAll() },
         onTrackPrepared = { targetIndex, preparedTrack ->
             _playbackState.update { current ->
                 val q = current.queueTracks.toMutableList()
@@ -180,6 +186,7 @@ class MusicPlayerController @Inject constructor(
             )
 
             if (playbackState == Player.STATE_ENDED) {
+                stopProgressTicker()
                 cancelSeekBufferingGrace()
                 cancelBufferingStallWatchdog()
                 handleTrackEnded()
@@ -196,8 +203,12 @@ class MusicPlayerController @Inject constructor(
                 cancelBufferingStallWatchdog()
             }
 
+            val activeMediaId = c.currentMediaItem?.mediaId
             _playbackState.update { current ->
-                val pos = if (
+                val matchesActiveTrack = shouldReusePlayerMediaItem(activeMediaId, current.currentTrack?.id)
+                val pos = if (!matchesActiveTrack) {
+                    current.currentPositionMs
+                } else if (
                     (mapped == PlayerStatus.BUFFERING || (playbackState == Player.STATE_BUFFERING && withinSeekGrace)) &&
                     current.currentPositionMs > 0 &&
                     c.currentPosition <= 0L
@@ -206,7 +217,11 @@ class MusicPlayerController @Inject constructor(
                 } else {
                     c.currentPosition.toInt().coerceAtLeast(0)
                 }
-                val dur = c.duration.takeIf { d -> d > 0 }?.toInt() ?: current.durationMs
+                val dur = if (matchesActiveTrack) {
+                    c.duration.takeIf { d -> d > 0 }?.toInt() ?: current.durationMs
+                } else {
+                    current.durationMs
+                }
                 current.copy(
                     status = mapped,
                     currentPositionMs = pos,
@@ -246,10 +261,16 @@ class MusicPlayerController @Inject constructor(
                 cancelBufferingStallWatchdog()
                 scrobbleTracker.onPlaybackStarted()
                 startProgressTicker()
-            } else if (!keepCurrentStatusOnFalse) {
-                scrobbleTracker.onPlaybackPaused()
-                stopProgressTicker()
-                persistCurrentState()
+            } else {
+                if (_playbackState.value.status != PlayerStatus.PLAYING) {
+                    // 切歌缓冲或异常态必须立即停止进度轮询，防止继续把上一首歌的进度写入新曲目
+                    stopProgressTicker()
+                }
+                if (!keepCurrentStatusOnFalse) {
+                    scrobbleTracker.onPlaybackPaused()
+                    stopProgressTicker()
+                    persistCurrentState()
+                }
             }
         }
 
@@ -307,6 +328,7 @@ class MusicPlayerController @Inject constructor(
             if (isRecoverableSourceError && isRemoteTrack) {
                 if (streamUrlRetryCount < MAX_STREAM_RETRY_COUNT) {
                     val attempt = ++streamUrlRetryCount
+                    connectionPoolRegistry.evictAll()
                     trackPlaybackPreparer.invalidateTrackUrl(currentTrack.id)
                     retryPlaybackWithFreshUrl(delayMs = resolveStreamRetryDelayMs(attempt))
                     return
@@ -550,6 +572,7 @@ class MusicPlayerController @Inject constructor(
         }
 
         playbackHistory.clear()
+        plannedNextShuffleIndex = null
 
         _playbackState.update {
             it.copy(
@@ -604,6 +627,7 @@ class MusicPlayerController @Inject constructor(
             )
         }
 
+        plannedNextShuffleIndex = null
         prefetchNeighbors(newCurrentIndex)
         persistCurrentState()
     }
@@ -652,6 +676,7 @@ class MusicPlayerController @Inject constructor(
             )
         }
 
+        plannedNextShuffleIndex = null
         prefetchNeighbors(newCurrentIndex)
         persistCurrentState()
     }
@@ -689,6 +714,7 @@ class MusicPlayerController @Inject constructor(
             }
         }
         if (applied) {
+            plannedNextShuffleIndex = null
             prefetchNeighbors(newIndex)
             persistCurrentState()
         }
@@ -761,6 +787,7 @@ class MusicPlayerController @Inject constructor(
 
         val currentIndex = state.currentQueueIndex
         queue.removeAt(index)
+        plannedNextShuffleIndex = null
 
         if (queue.isEmpty()) {
             stop()
@@ -803,6 +830,7 @@ class MusicPlayerController @Inject constructor(
     }
 
     fun clearQueue() {
+        plannedNextShuffleIndex = null
         stop()
         _playbackState.update {
             it.copy(
@@ -817,6 +845,7 @@ class MusicPlayerController @Inject constructor(
     }
 
     fun togglePlaybackMode() {
+        plannedNextShuffleIndex = null
         val nextMode = _playbackState.value.playbackMode.next()
         _playbackState.update { it.copy(playbackMode = nextMode) }
         prefetchNeighbors(_playbackState.value.currentQueueIndex)
@@ -824,6 +853,7 @@ class MusicPlayerController @Inject constructor(
     }
 
     fun setPlaybackMode(mode: PlaybackMode) {
+        plannedNextShuffleIndex = null
         _playbackState.update { it.copy(playbackMode = mode) }
         prefetchNeighbors(_playbackState.value.currentQueueIndex)
         persistCurrentState()
@@ -1056,7 +1086,10 @@ class MusicPlayerController @Inject constructor(
         }
 
         val track = queue[index]
+        plannedNextShuffleIndex = null
         invalidatePrefetch()
+        stopProgressTicker()
+        cancelSeekBufferingGrace()
         cancelBufferingStallWatchdog()
         playJob?.cancel()
         if (resetRetryCount) {
@@ -1067,20 +1100,28 @@ class MusicPlayerController @Inject constructor(
 
         val prevTrack = _playbackState.value.currentTrack
         val prevPos = _playbackState.value.currentPositionMs
-        if (prevTrack != null && prevTrack.id != track.id) {
+        val isDifferentTrackId = prevTrack?.id != track.id
+        if (prevTrack != null && isDifferentTrackId) {
             scrobbleTracker.flushAndCheckScrobble(prevTrack, prevPos)
         }
 
-        // 重置打卡状态并立即上报 PLV 会话建立
-        scrobbleTracker.onTrackStarted(track)
+        // 首次切入或切换新曲目时重置打卡状态并上报 PLV 会话建立；同曲目失败重试时不重复上报
+        if (resetRetryCount || isDifferentTrackId) {
+            scrobbleTracker.onTrackStarted(track)
+        }
 
-        // 同步切到 BUFFERING，使切歌间隙 MediaSession 与通知栏维持连续播放状态
+        // 同步切到 BUFFERING 并重置目标曲目的进度与时长，避免上一首歌的进度/时长残留在新曲目上
         _playbackState.update {
             it.copy(
                 status = PlayerStatus.BUFFERING,
                 currentTrack = track,
                 currentQueueIndex = index,
                 currentPositionMs = initialSeekMs,
+                durationMs = if (isDifferentTrackId || it.durationMs <= 0) {
+                    track.durationMs?.toInt()?.coerceAtLeast(0) ?: 0
+                } else {
+                    it.durationMs
+                },
                 errorMessage = null
             )
         }
@@ -1099,10 +1140,17 @@ class MusicPlayerController @Inject constructor(
         if (isDifferentTrack) {
             pendingPlayItem = null
             activePlayer()?.let { player ->
+                // MusicService 直连通道可能已先收到 STATE_ENDED，而 MediaController IPC 快照仍停留在 STATE_READY；
+                // 优先采信 servicePlayer 的 STATE_ENDED，避免自动切歌时误发 pause() 将 playWhenReady 置为 false。
+                val effectivePlayerState = if (servicePlayer?.playbackState == Player.STATE_ENDED) {
+                    Player.STATE_ENDED
+                } else {
+                    player.playbackState
+                }
                 val action = resolveTrackSwitchPreparationAction(
                     isDifferentTrack = true,
                     hasImmediatePlayableUrl = hasImmediatePlayableUrl,
-                    currentPlayerState = player.playbackState,
+                    currentPlayerState = effectivePlayerState,
                     isPlayerPlaying = player.isPlaying,
                     isPlayerPlayWhenReady = player.playWhenReady
                 )
@@ -1201,11 +1249,30 @@ class MusicPlayerController @Inject constructor(
                     if (isStaleRequest(requestId)) {
                         return@onFailure
                     }
-                    pendingNetworkRecovery = !isLocalPlayableUrl(track.playableUrl) &&
+                    val isRemote = !isLocalPlayableUrl(track.playableUrl)
+                    val recoverable = isRemote &&
                         isRecoverablePreparationError(e, isOnline = networkMonitor.checkOnlineStatus())
+                    // 后台切歌解析直链遭遇瞬态网络超时/断连时，主动驱逐失效连接池并按退避策略自动重试，
+                    // 避免单次半开 socket 超时即直接中断播放并进入 ERROR 态。
+                    if (recoverable && streamUrlRetryCount < MAX_STREAM_RETRY_COUNT) {
+                        val attempt = ++streamUrlRetryCount
+                        connectionPoolRegistry.evictAll()
+                        trackPlaybackPreparer.invalidateTrackUrl(track.id)
+                        playQueueIndex(
+                            index = index,
+                            initialSeekMs = initialSeekMs,
+                            resetRetryCount = false,
+                            initialDelayMs = resolveStreamRetryDelayMs(attempt)
+                        )
+                        return@onFailure
+                    }
+                    stopProgressTicker()
+                    cancelBufferingStallWatchdog()
+                    pendingNetworkRecovery = recoverable
                     _playbackState.update {
                         it.copy(status = PlayerStatus.ERROR, errorMessage = e.toUserFriendlyMessage("播放歌曲"))
                     }
+                    persistCurrentState()
                 }
         }
     }
@@ -1309,6 +1376,7 @@ class MusicPlayerController @Inject constructor(
         if (snapshot.status == PlayerStatus.ERROR && pendingNetworkRecovery) {
             pendingNetworkRecovery = false
             streamUrlRetryCount = 0
+            connectionPoolRegistry.evictAll()
             trackPlaybackPreparer.invalidateTrackUrl(targetTrack.id)
             retryPlaybackWithFreshUrl(delayMs = 0L)
             return
@@ -1329,6 +1397,7 @@ class MusicPlayerController @Inject constructor(
                 networkMonitor.checkOnlineStatus()
             ) {
                 streamUrlRetryCount = 0
+                connectionPoolRegistry.evictAll()
                 trackPlaybackPreparer.invalidateTrackUrl(trackIdSnapshot)
                 retryPlaybackWithFreshUrl(delayMs = 0L)
             }
@@ -1364,6 +1433,7 @@ class MusicPlayerController @Inject constructor(
                 streamUrlRetryCount < MAX_STREAM_RETRY_COUNT
             ) {
                 streamUrlRetryCount++
+                connectionPoolRegistry.evictAll()
                 trackPlaybackPreparer.invalidateTrackUrl(trackIdSnapshot)
                 retryPlaybackWithFreshUrl(delayMs = 0L)
             }
@@ -1412,13 +1482,16 @@ class MusicPlayerController @Inject constructor(
             }
         }
 
-        // 随机播放去重窗口：优先避开最近播放的最多 8 首曲目
+        // 随机播放去重窗口：优先消费已预热的随机下一首，缺失时再按最近 8 首去重抽取
         val recentHistory = playbackHistory.takeLast(queue.size.coerceAtMost(8)).toSet()
-        val nextIndex = resolveNextQueueIndex(
+        val plannedNext = plannedNextShuffleIndex
+        plannedNextShuffleIndex = null
+        val nextIndex = resolveNextQueueIndexWithPlan(
             queueSize = queue.size,
             currentIndex = state.currentQueueIndex,
             playbackMode = state.playbackMode,
             isAutoAdvance = isAutoAdvance,
+            plannedShuffleIndex = plannedNext,
             recentHistory = recentHistory
         ) ?: return false
 
@@ -1438,23 +1511,34 @@ class MusicPlayerController @Inject constructor(
         progressJob = scope.launch {
             while (isActive) {
                 val c = activePlayer() ?: break
-                val pos = c.currentPosition.toInt().coerceAtLeast(0)
-                val dur = c.duration.takeIf { d -> d > 0 }?.toInt() ?: 0
-                _playbackState.update {
-                    it.copy(
-                        currentPositionMs = pos,
-                        durationMs = if (dur > 0) dur else it.durationMs
-                    )
+                val snapshot = _playbackState.value
+                if (snapshot.status != PlayerStatus.PLAYING) {
+                    break
                 }
+                val activeMediaId = c.currentMediaItem?.mediaId
+                if (shouldSyncPlayerProgress(snapshot.status, activeMediaId, snapshot.currentTrack?.id)) {
+                    val pos = c.currentPosition.toInt().coerceAtLeast(0)
+                    val dur = c.duration.takeIf { d -> d > 0 }?.toInt() ?: 0
+                    _playbackState.update { current ->
+                        if (shouldSyncPlayerProgress(current.status, activeMediaId, current.currentTrack?.id)) {
+                            current.copy(
+                                currentPositionMs = pos,
+                                durationMs = if (dur > 0) dur else current.durationMs
+                            )
+                        } else {
+                            current
+                        }
+                    }
 
-                // 有效收听里程碑阈值（ms）：累计播放满 30s 立即触发一次 PLD 打卡上报
-                scrobbleTracker.onProgressTick(_playbackState.value.currentTrack)
+                    // 有效收听里程碑阈值（ms）：累计播放满 30s 立即触发一次 PLD 打卡上报
+                    scrobbleTracker.onProgressTick(_playbackState.value.currentTrack)
 
-                // 本地进度持久化节流间隔（ms，越小落盘越频繁）
-                val now = System.currentTimeMillis()
-                if (now - lastPersistTimeMs > 3000L) {
-                    lastPersistTimeMs = now
-                    persistCurrentState()
+                    // 本地进度持久化节流间隔（ms，越小落盘越频繁）
+                    val now = System.currentTimeMillis()
+                    if (now - lastPersistTimeMs > 3000L) {
+                        lastPersistTimeMs = now
+                        persistCurrentState()
+                    }
                 }
 
                 // 播放进度轮询间隔（ms，越小进度条刷新越细但主线程调度更频繁）
@@ -1469,6 +1553,20 @@ class MusicPlayerController @Inject constructor(
     }
 
     private fun prefetchNeighbors(currentIndex: Int) {
+        val state = _playbackState.value
+        val queue = state.queueTracks
+        plannedNextShuffleIndex = if (state.playbackMode == PlaybackMode.SHUFFLE && queue.size > 1 && currentIndex in queue.indices) {
+            val recentHistory = (playbackHistory.takeLast(queue.size.coerceAtMost(8)) + currentIndex).toSet()
+            resolveNextQueueIndex(
+                queueSize = queue.size,
+                currentIndex = currentIndex,
+                playbackMode = PlaybackMode.SHUFFLE,
+                isAutoAdvance = true,
+                recentHistory = recentHistory
+            )
+        } else {
+            null
+        }
         prefetchCoordinator.prefetchNeighbors(currentIndex)
     }
 
@@ -1484,7 +1582,7 @@ class MusicPlayerController @Inject constructor(
     companion object {
         const val QUEUE_SOURCE_PRIVATE_DJ = "PRIVATE_DJ"
         private const val SERVICE_RECONNECT_DELAY_MS = 500L // 服务断连后延迟重连间隔（ms，防止高频重复拉起服务）
-        internal const val MAX_STREAM_RETRY_COUNT = 2
+        internal const val MAX_STREAM_RETRY_COUNT = 3
         private const val NETWORK_CHANGE_DEBOUNCE_MS = 600L
         private const val NETWORK_BUFFERING_GRACE_MS = 1_500L
         private const val BUFFERING_STALL_RECOVERY_MS = 8_000L
@@ -1506,7 +1604,41 @@ class MusicPlayerController @Inject constructor(
             if (error is ApiHttpException && error.httpStatusCode in 400..499) {
                 return false
             }
-            return error is IOException || !isOnline
+            val hasIoCause = generateSequence(error) { it.cause }.any { it is IOException }
+            return hasIoCause || !isOnline
+        }
+
+        internal fun shouldSyncPlayerProgress(
+            status: PlayerStatus,
+            activeMediaId: String?,
+            currentTrackId: Long?
+        ): Boolean = status == PlayerStatus.PLAYING && shouldReusePlayerMediaItem(activeMediaId, currentTrackId)
+
+        internal fun resolveNextQueueIndexWithPlan(
+            queueSize: Int,
+            currentIndex: Int,
+            playbackMode: PlaybackMode,
+            isAutoAdvance: Boolean,
+            plannedShuffleIndex: Int?,
+            recentHistory: Set<Int> = emptySet(),
+            randomPicker: (List<Int>) -> Int = { candidates -> candidates.random() }
+        ): Int? {
+            if (queueSize <= 0) return null
+            if (playbackMode == PlaybackMode.SHUFFLE &&
+                plannedShuffleIndex != null &&
+                plannedShuffleIndex in 0 until queueSize &&
+                (queueSize <= 1 || plannedShuffleIndex != currentIndex)
+            ) {
+                return plannedShuffleIndex
+            }
+            return resolveNextQueueIndex(
+                queueSize = queueSize,
+                currentIndex = currentIndex,
+                playbackMode = playbackMode,
+                isAutoAdvance = isAutoAdvance,
+                recentHistory = recentHistory,
+                randomPicker = randomPicker
+            )
         }
 
         internal fun resolveStreamRetryDelayMs(attempt: Int): Long =

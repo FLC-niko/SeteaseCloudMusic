@@ -66,14 +66,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import com.example.seteasecloudmusic.core.network.NetworkMonitor
+import com.example.seteasecloudmusic.core.network.HttpConnectionPoolRegistry
 import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
 import com.hchen.superlyricapi.SuperLyricData
 import com.hchen.superlyricapi.SuperLyricHelper
 import com.hchen.superlyricapi.SuperLyricLine
 import com.hchen.superlyricapi.SuperLyricWord
 import dagger.hilt.android.AndroidEntryPoint
-import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -353,7 +352,7 @@ class MusicService : MediaSessionService() {
     lateinit var floatingLyricOverlayController: FloatingLyricOverlayController
 
     @Inject
-    lateinit var networkMonitor: NetworkMonitor
+    lateinit var httpConnectionPoolRegistry: HttpConnectionPoolRegistry
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -506,6 +505,33 @@ class MusicService : MediaSessionService() {
             )
         }
 
+        override fun getCurrentPosition(): Long {
+            val state = musicPlayerController.playbackState.value
+            return if (MusicPlayerController.shouldReusePlayerMediaItem(
+                    super.getCurrentMediaItem()?.mediaId,
+                    state.currentTrack?.id
+                )
+            ) {
+                super.getCurrentPosition()
+            } else {
+                state.currentPositionMs.toLong().coerceAtLeast(0L)
+            }
+        }
+
+        override fun getDuration(): Long {
+            val state = musicPlayerController.playbackState.value
+            return if (MusicPlayerController.shouldReusePlayerMediaItem(
+                    super.getCurrentMediaItem()?.mediaId,
+                    state.currentTrack?.id
+                )
+            ) {
+                super.getDuration()
+            } else {
+                val fallback = state.durationMs.toLong()
+                if (fallback > 0L) fallback else C.TIME_UNSET
+            }
+        }
+
         override fun play() {
             val p = this@MusicService.player
             val currentTrackId = musicPlayerController.playbackState.value.currentTrack?.id
@@ -621,6 +647,12 @@ class MusicService : MediaSessionService() {
             playerPlayWhenReady: Boolean,
             controllerStatus: PlayerStatus
         ): Boolean {
+            if (controllerStatus == PlayerStatus.ERROR ||
+                controllerStatus == PlayerStatus.ENDED ||
+                controllerStatus == PlayerStatus.IDLE
+            ) {
+                return false
+            }
             return playerPlayWhenReady || controllerStatus == PlayerStatus.BUFFERING
         }
 
@@ -628,6 +660,12 @@ class MusicService : MediaSessionService() {
             playerPlayWhenReady: Boolean,
             controllerStatus: PlayerStatus
         ): Boolean {
+            if (controllerStatus == PlayerStatus.ERROR ||
+                controllerStatus == PlayerStatus.ENDED ||
+                controllerStatus == PlayerStatus.IDLE
+            ) {
+                return true
+            }
             return !playerPlayWhenReady && controllerStatus != PlayerStatus.BUFFERING
         }
 
@@ -682,9 +720,12 @@ class MusicService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        // 2. 创建流媒体专用 OkHttpClient + ExoPlayer，配置缓冲参数与网络唤醒锁
+        // 2. 创建流媒体专用 OkHttpClient + ExoPlayer，配置短保活连接池、缓冲参数与网络唤醒锁
+        val streamConnectionPool = httpConnectionPoolRegistry.register(
+            HttpConnectionPoolRegistry.createShortLivedPool()
+        )
         val streamHttpClient = OkHttpClient.Builder()
-            .connectionPool(ConnectionPool(5, 30, TimeUnit.SECONDS))
+            .connectionPool(streamConnectionPool)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
@@ -713,12 +754,6 @@ class MusicService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true) // 音频输出切换（如拔出耳机）时自动暂停
             .setWakeMode(C.WAKE_MODE_NETWORK)  // 播放期间持有 CPU 与网络锁，防止后台网络断流
             .build()
-
-        serviceScope.launch(Dispatchers.IO) {
-            networkMonitor.networkChanged.collect {
-                runCatching { streamHttpClient.connectionPool.evictAll() }
-            }
-        }
 
         // 注册 SuperLyric 歌词发行商
         SuperLyricHelper.registerPublisher()
@@ -846,14 +881,14 @@ class MusicService : MediaSessionService() {
                     lastObservedTitle = track.title
                     lastObservedCoverUrl = track.coverUrl
 
-                    if (!isForegroundServiceStarted &&
-                        (state.status == PlayerStatus.PLAYING || state.status == PlayerStatus.BUFFERING)
-                    ) {
+                    if (state.status == PlayerStatus.PLAYING || state.status == PlayerStatus.BUFFERING) {
                         acquirePlaybackLocks()
-                        mediaSession?.let {
-                            postOrUpdateForegroundNotification(it, allowStartForeground = true)
+                        if (!isForegroundServiceStarted) {
+                            mediaSession?.let {
+                                postOrUpdateForegroundNotification(it, allowStartForeground = true)
+                            }
                         }
-                    } else if (state.status == PlayerStatus.PAUSED && player?.playWhenReady != true) {
+                    } else if (shouldReleasePlaybackLocks(player?.playWhenReady == true, state.status)) {
                         releasePlaybackLocks()
                     }
 
@@ -1441,6 +1476,7 @@ class MusicService : MediaSessionService() {
         serviceScope.cancel()
         mediaSession?.release()
         player?.release()
+        httpConnectionPoolRegistry.unregister(mediaHttpClient?.connectionPool)
         runCatching { mediaHttpClient?.connectionPool?.evictAll() }
         mediaHttpClient = null
 
