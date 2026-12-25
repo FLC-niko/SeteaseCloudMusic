@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -121,7 +122,16 @@ internal fun PhoneLandscapePlayerLayout(
             .pointerInput(Unit) { detectTapGestures(onTap = {}) }
     ) {
         if (sharedBackground == null) {
-            PlayerBackdrop(track, isPlaying = isPlaybackActive)
+            val fallbackLyricsMix by animateFloatAsState(
+                targetValue = if (isLyricsPage) 1f else 0f,
+                animationSpec = tween(durationMillis = 520),
+                label = "phoneLandscapeFallbackLyricsMix"
+            )
+            PlayerBackdrop(
+                track = track,
+                isPlaying = isPlaybackActive,
+                lyricsMix = fallbackLyricsMix
+            )
         }
 
         val layoutDirection = LocalLayoutDirection.current

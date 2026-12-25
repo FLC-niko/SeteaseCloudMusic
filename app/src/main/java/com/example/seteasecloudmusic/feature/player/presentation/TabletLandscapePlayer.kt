@@ -199,7 +199,11 @@ internal fun TabletLandscapePlayerLayout(
             .pointerInput(Unit) { detectTapGestures(onTap = {}) }
     ) {
         if (sharedBackground == null) {
-            PlayerBackdrop(track, isPlaying = isPlaybackActive)
+            PlayerBackdrop(
+                track = track,
+                isPlaying = isPlaybackActive,
+                lyricsMix = lyricAlpha
+            )
         }
 
         BoxWithConstraints(

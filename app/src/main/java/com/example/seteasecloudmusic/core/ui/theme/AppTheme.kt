@@ -180,6 +180,9 @@ val LocalLiquidGlassAppearance = staticCompositionLocalOf { LiquidGlassAppearanc
 val LocalPlayerFluidBackgroundEnabled = staticCompositionLocalOf {
     PlayerSettingsManager.DEFAULT_PLAYER_FLUID_BACKGROUND_ENABLED
 }
+val LocalPlayerAudioReactiveBackgroundEnabled = staticCompositionLocalOf {
+    PlayerSettingsManager.DEFAULT_PLAYER_AUDIO_REACTIVE_BACKGROUND_ENABLED
+}
 
 /** 主题颜色与外观配置访问入口。 */
 object AppTheme {
@@ -207,6 +210,11 @@ object AppTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalPlayerFluidBackgroundEnabled.current
+
+    val playerAudioReactiveBackgroundEnabled: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalPlayerAudioReactiveBackgroundEnabled.current
 }
 
 /**
@@ -218,6 +226,7 @@ fun SeteaseCloudMusicTheme(
     topAmbientAppearance: TopAmbientAppearance = TopAmbientAppearance(),
     liquidGlassAppearance: LiquidGlassAppearance = LiquidGlassAppearance(),
     playerFluidBackgroundEnabled: Boolean = PlayerSettingsManager.DEFAULT_PLAYER_FLUID_BACKGROUND_ENABLED,
+    playerAudioReactiveBackgroundEnabled: Boolean = PlayerSettingsManager.DEFAULT_PLAYER_AUDIO_REACTIVE_BACKGROUND_ENABLED,
     content: @Composable () -> Unit
 ) {
     val darkTheme = resolveDarkTheme(themeMode, isSystemInDarkTheme())
@@ -243,7 +252,8 @@ fun SeteaseCloudMusicTheme(
         LocalAppColors provides appColors,
         LocalTopAmbientAppearance provides topAmbientAppearance,
         LocalLiquidGlassAppearance provides liquidGlassAppearance,
-        LocalPlayerFluidBackgroundEnabled provides playerFluidBackgroundEnabled
+        LocalPlayerFluidBackgroundEnabled provides playerFluidBackgroundEnabled,
+        LocalPlayerAudioReactiveBackgroundEnabled provides playerAudioReactiveBackgroundEnabled
     ) {
         MiuixThemeHost(
             darkTheme = darkTheme,

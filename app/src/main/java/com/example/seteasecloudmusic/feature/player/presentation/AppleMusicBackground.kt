@@ -28,10 +28,14 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.example.seteasecloudmusic.core.player.PlaybackSpectrum
+import com.example.seteasecloudmusic.core.player.PlaybackSpectrumBus
+import com.example.seteasecloudmusic.core.player.SpectrumEnvelope
 import com.example.seteasecloudmusic.feature.player.presentation.mesh.MeshAlbum
 import com.example.seteasecloudmusic.feature.player.presentation.mesh.MeshGradientRenderer
 import com.example.seteasecloudmusic.feature.player.presentation.mesh.runMeshFrames
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 import kotlin.math.floor
 import kotlin.math.min
@@ -191,8 +195,9 @@ internal fun resolveFluidBackgroundAnimationActive(
 
 /**
  * 封面动态取色流体网格背景：
- * 1. 对封面进行 32x32 采样并经过色彩滤镜矩阵（对比度、饱和度、亮度及 4x 模糊）处理，同时采样中心亮度
- * 2. 使用双三次 Hermite 曲面网格扭曲，结合 AGSL RuntimeShader 流体旋转、防色带抖动噪点与边缘暗角绘制
+ * 1. 对封面进行 32x32 采样并生成专辑页（4 轮模糊）与歌词页（2 轮模糊）双贴图，同时采样中心亮度
+ * 2. 使用双三次 Hermite 曲面网格扭曲，结合 AGSL RuntimeShader 流体旋转、双贴图平滑过渡、
+ *    可选的实时音频频谱律动、防色带抖动噪点与边缘暗角绘制
  * 3. 切歌时通过余弦曲线在前后纹理间跨帧叠化过渡，并随封面明暗平滑调整压暗遮罩保证白色歌词可读性
  */
 @Composable
@@ -200,11 +205,15 @@ fun AppleMusicBackground(
     coverUrl: String?,
     isPlaying: Boolean = true,
     modifier: Modifier = Modifier,
-    fluidAnimationEnabled: Boolean = true
+    fluidAnimationEnabled: Boolean = true,
+    lyricsMix: Float = 0f,
+    audioReactiveEnabled: Boolean = true
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val renderer = remember { MeshGradientRenderer() }
+    val spectrumEnvelope = remember { SpectrumEnvelope() }
+    val powerScratch = remember { FloatArray(3) }
     val meshLayer = rememberGraphicsLayer()
     val frameVersion = remember { mutableIntStateOf(0) }
 
@@ -275,9 +284,28 @@ fun AppleMusicBackground(
         isPlaying = isPlaying,
         fluidAnimationEnabled = fluidAnimationEnabled
     )
+    val shouldAnimateAudioReactive = shouldAnimateFluid && audioReactiveEnabled
 
     LaunchedEffect(renderer, shouldAnimateFluid) {
         renderer.isPlaying = shouldAnimateFluid
+        if (!shouldAnimateFluid) {
+            spectrumEnvelope.reset()
+            renderer.spectrum = PlaybackSpectrum.Zero
+        }
+        frameVersion.intValue++
+    }
+
+    LaunchedEffect(renderer, lyricsMix) {
+        renderer.lyricsMix = lyricsMix
+        frameVersion.intValue++
+    }
+
+    LaunchedEffect(renderer, audioReactiveEnabled) {
+        renderer.audioReactiveEnabled = audioReactiveEnabled
+        if (!audioReactiveEnabled) {
+            spectrumEnvelope.reset()
+            renderer.spectrum = PlaybackSpectrum.Zero
+        }
         frameVersion.intValue++
     }
 
@@ -288,14 +316,42 @@ fun AppleMusicBackground(
         }
     }
 
-    LaunchedEffect(renderer, lifecycleOwner, activeAlbum, shouldAnimateFluid) {
+    // 仅在界面可见（STARTED）且开启频谱律动播放时注册订阅，切后台或关开关时立即停跑 PCM IIR 分析
+    LaunchedEffect(lifecycleOwner, shouldAnimateAudioReactive) {
+        if (!shouldAnimateAudioReactive) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            PlaybackSpectrumBus.retainObserver()
+            try {
+                awaitCancellation()
+            } finally {
+                PlaybackSpectrumBus.releaseObserver()
+            }
+        }
+    }
+
+    LaunchedEffect(renderer, lifecycleOwner, activeAlbum, shouldAnimateFluid, audioReactiveEnabled) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             renderer.resetFrameClock()
+            var lastSampleNanos: Long? = null
             runMeshFrames(
                 // 流体动画帧间隔（ns，约 30fps，越小越流畅但 GPU 负载越高）
                 intervalNanos = 33_333_333L,
                 needsAnimation = { renderer.needsAnimation }
             ) { frameNanos ->
+                val prevSample = lastSampleNanos
+                lastSampleNanos = frameNanos
+                if (shouldAnimateAudioReactive) {
+                    val dtSeconds = if (prevSample == null) {
+                        1f / 30f
+                    } else {
+                        ((frameNanos - prevSample).coerceAtLeast(0L) / 1e9f).coerceIn(0f, 0.25f)
+                    }
+                    PlaybackSpectrumBus.samplePower(powerScratch)
+                    renderer.spectrum = spectrumEnvelope.update(powerScratch, dtSeconds)
+                } else {
+                    spectrumEnvelope.reset()
+                    renderer.spectrum = PlaybackSpectrum.Zero
+                }
                 renderer.advanceFrame(frameNanos)
                 frameVersion.intValue++
             }

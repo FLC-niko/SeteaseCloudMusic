@@ -40,7 +40,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -747,7 +750,21 @@ class MusicService : MediaSessionService() {
             )
             .build()
 
-        val exoPlayer = ExoPlayer.Builder(this)
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(PlaybackSpectrumBus.audioProcessor))
+                    .build()
+            }
+        }
+
+        val exoPlayer = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
@@ -767,6 +784,7 @@ class MusicService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                PlaybackSpectrumBus.setPlaybackActive(isPlaying)
                 floatingLyricOverlayController.updatePlaybackState(isPlaying)
                 if (isPlaying) {
                     acquirePlaybackLocks()
@@ -1455,6 +1473,7 @@ class MusicService : MediaSessionService() {
 
     override fun onDestroy() {
         val shouldReconnect = player?.playWhenReady == true && player?.mediaItemCount != 0
+        PlaybackSpectrumBus.setPlaybackActive(false)
         musicPlayerController.onServiceDestroyed(shouldReconnect)
         musicPlayerController.unbindServicePlayer(player)
         releasePlaybackLocks()

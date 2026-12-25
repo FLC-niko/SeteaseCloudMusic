@@ -1,9 +1,14 @@
 package com.example.seteasecloudmusic.feature.player.presentation
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.seteasecloudmusic.core.player.PlayerStatus
@@ -41,10 +46,19 @@ fun NowPlayingScreen(
     }
     val state by playerViewModel.playbackState.collectAsStateWithLifecycle()
     val background = rememberLayerBackdrop { drawContent() }
+    var isLyricsPage by rememberSaveable { mutableStateOf(false) }
+    val lyricsMix by animateFloatAsState(
+        targetValue = if (isLyricsPage) 1f else 0f,
+        animationSpec = tween(durationMillis = 520),
+        label = "playerBackdropLyricsMix"
+    )
     Box(modifier.fillMaxSize()) {
-        PlayerBackdrop(state.currentTrack,
-            Modifier.graphicsLayer { alpha = backgroundAlpha?.value ?: 1f }.layerBackdrop(background),
-            state.status == PlayerStatus.PLAYING || state.status == PlayerStatus.BUFFERING)
+        PlayerBackdrop(
+            track = state.currentTrack,
+            modifier = Modifier.graphicsLayer { alpha = backgroundAlpha?.value ?: 1f }.layerBackdrop(background),
+            isPlaying = state.status == PlayerStatus.PLAYING || state.status == PlayerStatus.BUFFERING,
+            lyricsMix = lyricsMix
+        )
         CompositionLocalProvider(LocalPlayerBackdrop provides background, LocalGlassBackdrop provides background) {
     NativePlayerScreen(
         playerViewModel = playerViewModel,
@@ -59,7 +73,8 @@ fun NowPlayingScreen(
         onArtworkTrackTopChanged = onArtworkTrackTopChanged,
         onGrabberDragStart = onGrabberDragStart,
         onGrabberDragDelta = onGrabberDragDelta,
-        onGrabberDragEnd = onGrabberDragEnd
+        onGrabberDragEnd = onGrabberDragEnd,
+        onLyricsPageChanged = { isLyricsPage = it }
     )
         }
     }

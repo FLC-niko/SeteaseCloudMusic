@@ -16,12 +16,16 @@ internal fun PlayerBackdrop(
     track: Track?,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
-    fluidAnimationEnabled: Boolean = AppTheme.playerFluidBackgroundEnabled
+    fluidAnimationEnabled: Boolean = AppTheme.playerFluidBackgroundEnabled,
+    lyricsMix: Float = 0f,
+    audioReactiveEnabled: Boolean = AppTheme.playerAudioReactiveBackgroundEnabled
 ) {
     AppleMusicBackground(
         coverUrl = track?.coverUrl,
         isPlaying = isPlaying,
         modifier = modifier,
-        fluidAnimationEnabled = fluidAnimationEnabled
+        fluidAnimationEnabled = fluidAnimationEnabled,
+        lyricsMix = lyricsMix,
+        audioReactiveEnabled = audioReactiveEnabled
     )
 }

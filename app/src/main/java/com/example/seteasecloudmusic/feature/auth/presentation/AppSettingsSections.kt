@@ -75,6 +75,8 @@ internal fun AppSettingsSections(
     onTopAmbientColorClick: () -> Unit,
     playerFluidBackgroundEnabled: Boolean,
     onPlayerFluidBackgroundEnabledChange: (Boolean) -> Unit,
+    playerAudioReactiveBackgroundEnabled: Boolean,
+    onPlayerAudioReactiveBackgroundEnabledChange: (Boolean) -> Unit,
     liquidGlassOpacity: Float,
     onLiquidGlassOpacityChange: (Float) -> Unit,
     onLiquidGlassOpacityChangeFinished: (Float) -> Unit,
@@ -253,6 +255,14 @@ internal fun AppSettingsSections(
                 checked = playerFluidBackgroundEnabled,
                 onCheckedChange = onPlayerFluidBackgroundEnabledChange
             )
+            AnimatedVisibility(visible = playerFluidBackgroundEnabled) {
+                SwitchPreference(
+                    title = "流体背景频谱律动",
+                    summary = "随音乐低频鼓点与高频能量微调背景缩放、色彩与流速",
+                    checked = playerAudioReactiveBackgroundEnabled,
+                    onCheckedChange = onPlayerAudioReactiveBackgroundEnabledChange
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))

@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
             val topAmbientColorArgb by playerSettingsManager.topAmbientColorArgb.collectAsStateWithLifecycle()
             val liquidGlassOpacity by playerSettingsManager.liquidGlassOpacity.collectAsStateWithLifecycle()
             val playerFluidBackgroundEnabled by playerSettingsManager.playerFluidBackgroundEnabled.collectAsStateWithLifecycle()
+            val playerAudioReactiveBackgroundEnabled by playerSettingsManager.playerAudioReactiveBackgroundEnabled.collectAsStateWithLifecycle()
             SeteaseCloudMusicTheme(
                 themeMode = themeMode,
                 topAmbientAppearance = TopAmbientAppearance(
@@ -125,7 +126,8 @@ class MainActivity : ComponentActivity() {
                 liquidGlassAppearance = LiquidGlassAppearance(
                     opacityLevel = liquidGlassOpacity
                 ),
-                playerFluidBackgroundEnabled = playerFluidBackgroundEnabled
+                playerFluidBackgroundEnabled = playerFluidBackgroundEnabled,
+                playerAudioReactiveBackgroundEnabled = playerAudioReactiveBackgroundEnabled
             ) {
                 ProvideDeviceTilt {
                     com.example.seteasecloudmusic.core.ui.adaptive.ProvideAdaptiveWindow(this) {

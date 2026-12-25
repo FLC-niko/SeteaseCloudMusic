@@ -2,74 +2,153 @@ package com.example.seteasecloudmusic.feature.player.presentation.mesh
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.core.graphics.ColorUtils
 
 /**
- * 流体背景封面取色预处理管线：
+ * 流体背景封面取色预处理管线（参考 AMLL + MeiloX）：
  * 1. 缩放至 32x32 纹理
- * 2. 浮点空间合并色彩变换：contrast(0.4) -> saturate(3.0) -> contrast(1.7) -> brightness(0.75)
- * 3. 4 次半径为 2 的盒式高斯近似模糊
+ * 2. 浮点空间合并色彩变换 + 高饱和大红/玫红柔化压制（避免红封面在音频律动时刺眼过曝）
+ * 3. 输出双贴图变体：
+ *    - `artworkTexture`（专辑页）：4 轮盒式模糊，过渡更平顺柔和，不抢大封面主体；
+ *    - `lyricsTexture`（歌词页）：2 轮盒式模糊，保留略多空间层次，衬托白色歌词立体感。
  */
 internal object AlbumTextureProcessor {
+    private const val MAX_RED_SATURATION = 0.6f
+    private const val MAX_RED_LUMINANCE = 0.16
 
-    fun process(bitmap: Bitmap): Bitmap {
+    fun process(bitmap: Bitmap): Bitmap = processVariants(bitmap).first
+
+    /**
+     * 一次性生成专辑页（4 轮模糊）与歌词页（2 轮模糊）两份 32x32 预处理纹理。
+     * 两份纹理共享相同色彩处理基底，可在 Shader 中平滑插值（`lyricsMix`）。
+     */
+    fun processVariants(bitmap: Bitmap): Pair<Bitmap, Bitmap> {
+        val base = prepareColorBase(bitmap)
+        val lyricsTexture = soften(base, passes = 2)
+        val artworkCopy = lyricsTexture.copy(Bitmap.Config.ARGB_8888, false)
+            ?: Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF282830.toInt()) }
+        val artworkTexture = soften(artworkCopy, passes = 2)
+        return artworkTexture to lyricsTexture
+    }
+
+    private fun prepareColorBase(bitmap: Bitmap): Bitmap {
         if (bitmap.isRecycled) {
-            // 原图已回收时返回深灰兜底纹理
             return Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
                 eraseColor(0xFF282830.toInt())
             }
         }
-        // 预处理纹理尺寸（px），32x32 兼顾模糊开销与平滑梯度
         val w = 32
         val h = 32
-        var img = Bitmap.createScaledBitmap(bitmap, w, h, true)
+        val img = Bitmap.createScaledBitmap(bitmap, w, h, true)
         val pixels = IntArray(w * h)
-        img.getPixels(pixels, 0, w, 0, 0, w, h)
+        try {
+            img.getPixels(pixels, 0, w, 0, 0, w, h)
+        } finally {
+            if (img !== bitmap) img.recycle()
+        }
 
+        val hsl = FloatArray(3)
         for (i in pixels.indices) {
-            var r = Color.red(pixels[i]).toFloat()
-            var g = Color.green(pixels[i]).toFloat()
-            var b = Color.blue(pixels[i]).toFloat()
-            val a = 255
+            val source = pixels[i]
+            val original = transformColor(source, saturation = 3.0f)
+            ColorUtils.colorToHSL(source, hsl)
+            val strength = redCorrectionStrength(hsl[0], hsl[1])
+            if (strength <= 0f) {
+                pixels[i] = original
+                continue
+            }
 
-            // 1. 初始对比度压缩 contrast(0.4)，抑制局部尖锐高光/暗部
-            r = (r - 128f) * 0.4f + 128f
-            g = (g - 128f) * 0.4f + 128f
-            b = (b - 128f) * 0.4f + 128f
-
-            // 2. 饱和度增强 saturate(3.0)，提纯封面主色调
-            val gray = r * 0.3f + g * 0.59f + b * 0.11f
-            r = gray * -2.0f + r * 3.0f
-            g = gray * -2.0f + g * 3.0f
-            b = gray * -2.0f + b * 3.0f
-
-            // 3. 二次对比度拉伸 contrast(1.7)，拉开色彩层次
-            r = (r - 128f) * 1.7f + 128f
-            g = (g - 128f) * 1.7f + 128f
-            b = (b - 128f) * 1.7f + 128f
-
-            // 4. 整体亮度压暗 brightness(0.75)，避免背景过亮影响前景歌词对比度
-            r *= 0.75f
-            g *= 0.75f
-            b *= 0.75f
-
+            ColorUtils.colorToHSL(transformColor(source, saturation = 1.25f), hsl)
+            hsl[1] = hsl[1].coerceAtMost(MAX_RED_SATURATION)
+            val softened = ColorUtils.HSLToColor(hsl)
+            var scale = 1f
+            if (ColorUtils.calculateLuminance(softened) > MAX_RED_LUMINANCE) {
+                var lo = 0f
+                var hi = 1f
+                repeat(10) {
+                    val mid = (lo + hi) * 0.5f
+                    val candidate = Color.rgb(
+                        (Color.red(softened) * mid).toInt(),
+                        (Color.green(softened) * mid).toInt(),
+                        (Color.blue(softened) * mid).toInt()
+                    )
+                    if (ColorUtils.calculateLuminance(candidate) <= MAX_RED_LUMINANCE) {
+                        lo = mid
+                    } else {
+                        hi = mid
+                    }
+                }
+                scale = lo
+            }
             pixels[i] = Color.argb(
-                a,
-                r.toInt().coerceIn(0, 255),
-                g.toInt().coerceIn(0, 255),
-                b.toInt().coerceIn(0, 255)
+                255,
+                (Color.red(original) + (Color.red(softened) * scale - Color.red(original)) * strength).toInt().coerceIn(0, 255),
+                (Color.green(original) + (Color.green(softened) * scale - Color.green(original)) * strength).toInt().coerceIn(0, 255),
+                (Color.blue(original) + (Color.blue(softened) * scale - Color.blue(original)) * strength).toInt().coerceIn(0, 255)
             )
         }
 
-        if (img !== bitmap) img.recycle()
-        img = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        img.setPixels(pixels, 0, w, 0, 0, w, h)
-
-        // 4 轮半径 2 px 的可分离盒式模糊，近似高斯平滑
-        repeat(4) {
-            img = boxBlurPass(img, 2)
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+            setPixels(pixels, 0, w, 0, 0, w, h)
         }
+    }
 
-        return img
+    private fun transformColor(source: Int, saturation: Float): Int {
+        var r = Color.red(source).toFloat()
+        var g = Color.green(source).toFloat()
+        var b = Color.blue(source).toFloat()
+
+        // 1. contrast(0.4)
+        r = (r - 128f) * 0.4f + 128f
+        g = (g - 128f) * 0.4f + 128f
+        b = (b - 128f) * 0.4f + 128f
+
+        // 2. saturate(saturation)
+        val gray = r * 0.3f + g * 0.59f + b * 0.11f
+        r = gray + (r - gray) * saturation
+        g = gray + (g - gray) * saturation
+        b = gray + (b - gray) * saturation
+
+        // 3. contrast(1.7)
+        r = (r - 128f) * 1.7f + 128f
+        g = (g - 128f) * 1.7f + 128f
+        b = (b - 128f) * 1.7f + 128f
+
+        // 4. brightness(0.75)
+        r *= 0.75f
+        g *= 0.75f
+        b *= 0.75f
+
+        return Color.argb(
+            255,
+            r.toInt().coerceIn(0, 255),
+            g.toInt().coerceIn(0, 255),
+            b.toInt().coerceIn(0, 255)
+        )
+    }
+
+    private fun redCorrectionStrength(hue: Float, saturation: Float): Float {
+        val hueWeight = when {
+            hue <= 10f || hue >= 320f -> 1f
+            hue < 25f -> smoothStep((25f - hue) / 15f)
+            hue > 300f -> smoothStep((hue - 300f) / 20f)
+            else -> 0f
+        }
+        val satWeight = smoothStep(((saturation - 0.45f) / 0.30f).coerceIn(0f, 1f))
+        return hueWeight * satWeight
+    }
+
+    private fun smoothStep(t: Float): Float {
+        val x = t.coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
+    }
+
+    private fun soften(bitmap: Bitmap, passes: Int): Bitmap {
+        var texture = bitmap
+        repeat(passes) {
+            texture = boxBlurPass(texture, 2)
+        }
+        return texture
     }
 
     private fun boxBlurPass(bitmap: Bitmap, radius: Int): Bitmap {

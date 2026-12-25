@@ -74,7 +74,8 @@ fun NativePlayerScreen(
     onArtworkTrackTopChanged: (Boolean) -> Unit = {},
     onGrabberDragStart: (() -> Unit)? = null,
     onGrabberDragDelta: ((Float) -> Unit)? = null,
-    onGrabberDragEnd: ((Float) -> Unit)? = null
+    onGrabberDragEnd: ((Float) -> Unit)? = null,
+    onLyricsPageChanged: (Boolean) -> Unit = {}
 ) {
     val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
     val parsedLyrics by playerViewModel.parsedLyrics.collectAsStateWithLifecycle()
@@ -110,7 +111,8 @@ fun NativePlayerScreen(
         onQuality = playerViewModel::selectAudioQuality,
         onQueueTrack = playerViewModel::playQueueTrackAt,
         onRemoveTrack = playerViewModel::removeQueueTrackAt,
-        onClearQueue = playerViewModel::clearQueue
+        onClearQueue = playerViewModel::clearQueue,
+        onLyricsPageChanged = onLyricsPageChanged
     )
 }
 
@@ -144,7 +146,8 @@ internal fun NativePlayerContent(
     onQuality: (OnlineAudioQuality) -> Unit = {},
     onQueueTrack: (Int) -> Unit = {},
     onRemoveTrack: (Int) -> Unit = {},
-    onClearQueue: () -> Unit = {}
+    onClearQueue: () -> Unit = {},
+    onLyricsPageChanged: (Boolean) -> Unit = {}
 ) {
     val isPlaying = playbackState.status == PlayerStatus.PLAYING
     val track = playbackState.currentTrack
@@ -199,6 +202,7 @@ internal fun NativePlayerContent(
     }
 
     LaunchedEffect(currentPage) {
+        onLyricsPageChanged(currentPage == NativePlayerPage.LYRIC)
         if (currentPage == NativePlayerPage.ALBUM) {
             lyricsControlsVisible = true
         } else {
