@@ -114,6 +114,8 @@ internal fun SearchMiniPlayerBar(
     onContainerBoundsChanged: (Rect) -> Unit = {},
     onArtworkBoundsChanged: (Rect) -> Unit,
     hideArtwork: Boolean,
+    artworkBaseSize: Dp = 34.dp,
+    horizontalContentPadding: Dp = 12.dp,
     modifier: Modifier = Modifier
 ) {
     // 仅订阅曲目、播放状态与切歌能力，屏蔽每 500ms 一次的 currentPositionMs 推送，
@@ -331,7 +333,7 @@ internal fun SearchMiniPlayerBar(
                 .graphicsLayer {
                     alpha = playerMiniContentAlpha(playerTransitionProgress.value)
                 }
-                .padding(end = 12.dp),
+                .padding(end = horizontalContentPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // 左侧可滑动区域：封面与歌名同时随手势平移
@@ -340,7 +342,7 @@ internal fun SearchMiniPlayerBar(
                     .weight(1f)
                     .fillMaxHeight()
                     .clipToBounds()
-                    .padding(start = 12.dp)
+                    .padding(start = horizontalContentPadding)
                     .pointerInput(hasTrack, canSwitch, enabled) {
                         if (!hasTrack || !enabled) return@pointerInput
                         awaitEachGesture {
@@ -424,8 +426,8 @@ internal fun SearchMiniPlayerBar(
                         imageUrl = currentArtworkUrl,
                         modifier = Modifier
                             .layout { measurable, _ ->
-                                // 紧凑态收缩期间封面尺寸从 34.dp 缩至 30.dp
-                                val sizePx = lerpDp(34.dp, 30.dp, contentProgress.value)
+                                // 紧凑态收缩期间封面尺寸从 artworkBaseSize 缩至 30.dp
+                                val sizePx = lerpDp(artworkBaseSize, 30.dp, contentProgress.value)
                                     .roundToPx()
                                     .coerceAtLeast(1)
                                 val placeable = measurable.measure(Constraints.fixed(sizePx, sizePx))

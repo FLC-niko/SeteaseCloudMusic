@@ -31,14 +31,20 @@ data class AdaptiveWindowInfo(
     val height: Dp = 0.dp,
     val sideControlsAtStart: Boolean = false
 ) {
-    /** 宽度断点：>= 600.dp 为宽屏窗口（平板或展开态大屏），小于此值视为紧凑手机布局。 */
+    /** 宽度断点：>= 600.dp 为宽屏窗口（平板、展开态大屏或手机横屏），小于此值视为紧凑手机竖屏布局。 */
     val isRegularWidth get() = width >= 600.dp
 
     /**
-     * 是否启用侧边导航栏：高度 >= 400.dp 且横屏时使用侧边栏；
-     * 竖屏（包含普通手机、折叠屏外屏以及平板/展开态竖屏）统一保留底部悬浮 Dock。
+     * 是否使用横排单行底部悬浮控制栏：
+     * 宽屏窗口（平板、展开态大屏及手机横屏，`width >= 600.dp`）将导航胶囊、迷你播放条与搜索按钮排布在底部同一悬浮行内；
+     * 紧凑竖屏（`< 600.dp`）维持上下双层底部悬浮 Dock。
      */
-    val useNavigationRail get() = height >= 400.dp && width > height
+    val useInlineBottomBar get() = isRegularWidth
+
+    /**
+     * 侧边导航栏已统一替换为底部悬浮控制栏，保留该只读属性为 false 以兼容既有自适应调用点。
+     */
+    val useNavigationRail get() = false
 
     /**
      * 全屏播放页布局模式：

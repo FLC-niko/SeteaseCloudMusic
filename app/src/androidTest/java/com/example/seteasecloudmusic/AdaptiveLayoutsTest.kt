@@ -133,16 +133,15 @@ class AdaptiveLayoutsTest {
             capture("$label-$name")
             if (name == "chrome") {
                 val info = requireNotNull(windowInfo)
-                if (info.useNavigationRail) {
-                    val dock = compose.onNodeWithTag("expanded_glass_dock").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                    val content = compose.onNodeWithTag("chrome_content").fetchSemanticsNode().boundsInRoot
-                    val root = compose.onNodeWithTag("fixture").fetchSemanticsNode().boundsInRoot
-                    assertTrue("Controls must follow the outer edge", if (info.sideControlsAtStart) dock.center.x < root.center.x else dock.center.x > root.center.x)
-                    assertTrue("Content must leave the side controls clear", if (info.sideControlsAtStart) content.left >= dock.right - 1f else content.right <= dock.left + 1f)
-                    compose.onNodeWithTag("horizontal_glass_dock").assertDoesNotExist()
-                } else {
-                    compose.onNodeWithTag("horizontal_glass_dock").assertIsDisplayed()
-                    compose.onNodeWithTag("expanded_glass_dock").assertDoesNotExist()
+                compose.onNodeWithTag("horizontal_glass_dock").assertIsDisplayed()
+                compose.onNodeWithTag("expanded_glass_dock").assertDoesNotExist()
+                if (info.useInlineBottomBar) {
+                    val navBounds = compose.onNodeWithTag("bottom_navigation_button").fetchSemanticsNode().boundsInRoot
+                    val miniBounds = compose.onNodeWithTag("bottom_mini_player_surface").fetchSemanticsNode().boundsInRoot
+                    val searchBounds = compose.onNodeWithTag("bottom_search_button").fetchSemanticsNode().boundsInRoot
+                    assertTrue("Inline mini player must sit between tabs and search", miniBounds.left >= navBounds.right && miniBounds.right <= searchBounds.left)
+                    assertEquals("Inline controls must align vertically on the same row", navBounds.center.y, miniBounds.center.y, 4f)
+                    assertEquals("Search button must align vertically with tabs", navBounds.center.y, searchBounds.center.y, 4f)
                 }
                 val queueInOverflow = compose.onAllNodesWithContentDescription("播放列表").fetchSemanticsNodes().isEmpty()
                 val underlyingCenter = if (queueInOverflow) {
@@ -629,19 +628,22 @@ class AdaptiveLayoutsTest {
         compose.runOnIdle { assertEquals(0, selected) }
     }
 
-    @Test fun splitWindowKeepsControlsOnItsLeftOuterEdge() {
+    @Test fun wideWindowPlacesControlsInSingleFloatingBottomRow() {
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                CompositionLocalProvider(LocalAdaptiveWindow provides AdaptiveWindowInfo(800.dp, 500.dp,
-                    sideControlsAtStart = true)) {
+                CompositionLocalProvider(LocalAdaptiveWindow provides AdaptiveWindowInfo(1000.dp, 600.dp)) {
                     AppNavigation()
                 }
             }
         }
-        val dock = compose.onNodeWithTag("expanded_glass_dock").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val content = compose.onNodeWithTag("chrome_content").fetchSemanticsNode().boundsInRoot
-        assertTrue("Left split controls must leave the app content clear", dock.right <= content.left + 1f)
-        compose.onNodeWithTag("glass_dock_search").performClick()
+        compose.onNodeWithTag("horizontal_glass_dock").assertIsDisplayed()
+        compose.onNodeWithTag("expanded_glass_dock").assertDoesNotExist()
+        val nav = compose.onNodeWithTag("bottom_navigation_button").fetchSemanticsNode().boundsInRoot
+        val mini = compose.onNodeWithTag("bottom_mini_player_surface").fetchSemanticsNode().boundsInRoot
+        val search = compose.onNodeWithTag("bottom_search_button").fetchSemanticsNode().boundsInRoot
+        assertTrue("Inline mini player must sit between tabs and search", mini.left > nav.right && mini.right < search.left)
+        assertEquals("Inline mini player must share vertical center with tabs", nav.center.y, mini.center.y, 4f)
+        compose.onNodeWithTag("bottom_search_button").performClick()
         compose.onNode(hasSetTextAction()).assertExists()
     }
 

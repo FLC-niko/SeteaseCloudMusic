@@ -143,7 +143,7 @@ fun rememberDeviceCornerRadius(): DeviceCornerRadius {
     val statusBarTop = WindowInsets.statusBars.getTop(density)
     val navBarBottom = WindowInsets.navigationBars.getBottom(density)
 
-    return remember(view, context, density, statusBarTop, navBarBottom, window.useNavigationRail) {
-        detectDeviceCornerRadius(context, view, density, isTabletOrRail = window.useNavigationRail)
+    return remember(view, context, density, statusBarTop, navBarBottom, window.isRegularWidth) {
+        detectDeviceCornerRadius(context, view, density, isTabletOrRail = window.isRegularWidth)
     }
 }

@@ -3,12 +3,111 @@ package com.example.seteasecloudmusic.feature.main.navigation
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+
+/**
+ * 宽屏/平板及横屏单行底部悬浮控制栏的尺寸参数：
+ * 左侧导航胶囊、中间内联迷你播放条与右侧搜索圆形按钮处于同一水平悬浮行，
+ * 胶囊间保持 14.dp 间距；列表滚动收起左侧导航胶囊时，迷你播放条向左平滑延展补位。
+ */
+@Immutable
+internal data class InlineBottomBarMetrics(
+    val barHeight: Dp = 48.dp,
+    val cornerRadius: Dp = 24.dp,
+    val horizontalMargin: Dp = 36.dp,
+    val maxBarWidth: Dp = 880.dp,
+    val itemGap: Dp = 14.dp,
+    val desiredTabsWidth: Dp = 258.dp,
+    val minMiniPlayerWidth: Dp = 220.dp,
+    val bottomMargin: Dp = 10.dp,
+    val searchLiftGap: Dp = 10.dp
+)
+
+internal fun computeInlineBottomBarMetrics(
+    windowWidth: Dp,
+    fontScale: Float = 1f
+): InlineBottomBarMetrics = InlineBottomBarMetrics(
+    horizontalMargin = if (windowWidth >= 720.dp) 36.dp else 20.dp,
+    desiredTabsWidth = if (fontScale >= 1.35f) 282.dp else 258.dp
+)
+
+/** 在保证迷你播放条至少拥有 [InlineBottomBarMetrics.minMiniPlayerWidth] 的前提下计算左侧横排 Tab 胶囊展开宽度。 */
+internal fun computeInlineExpandedTabsWidth(
+    totalDockWidth: Dp,
+    metrics: InlineBottomBarMetrics
+): Dp {
+    val safeTotal = totalDockWidth.coerceAtLeast(0.dp)
+    val maxTabsWidth = (safeTotal - metrics.barHeight - metrics.itemGap * 2 - metrics.minMiniPlayerWidth)
+        .coerceAtLeast(180.dp)
+    return minOf(metrics.desiredTabsWidth, maxTabsWidth).coerceAtMost(safeTotal)
+}
+
+/**
+ * 计算单行底部悬浮模式下迷你播放条的左右缩进：
+ * - 正常态：`[左侧 Tab 胶囊宽 + 14.dp, 右侧搜索圆钮宽 + 14.dp]`
+ * - 滚动紧凑态：随 `compactProgress` 将左侧缩进平滑收缩至 `[圆形 Tab 宽 + 14.dp]`，使迷你播放条向左拓宽
+ * - 搜索展开态：随 `searchProgress` 归零至 `[0.dp, 0.dp]` 并整体抬升至搜索栏正上方
+ */
+internal fun computeInlineMiniPlayerInsets(
+    totalDockWidth: Dp,
+    metrics: InlineBottomBarMetrics,
+    compactProgress: Float,
+    searchProgress: Float
+): Pair<Dp, Dp> {
+    val expandedTabsWidth = computeInlineExpandedTabsWidth(totalDockWidth, metrics)
+    val collapse = maxOf(compactProgress, searchProgress).coerceIn(0f, 1f)
+    val currentTabsWidth = expandedTabsWidth + (metrics.barHeight - expandedTabsWidth) * collapse
+    val inlineStart = currentTabsWidth + metrics.itemGap
+    val inlineEnd = metrics.barHeight + metrics.itemGap
+    val search = searchProgress.coerceIn(0f, 1f)
+    return (inlineStart * (1f - search)) to (inlineEnd * (1f - search))
+}
+
+/** 搜索展开时迷你播放条从单行悬浮位抬升至搜索栏正上方的垂直位移（负值向上）。 */
+internal fun computeInlineMiniPlayerLiftY(
+    metrics: InlineBottomBarMetrics,
+    searchProgress: Float
+): Dp {
+    val lift = (searchProgress * 1.25f).coerceIn(0f, 1f)
+    return -((metrics.barHeight + metrics.searchLiftGap) * lift)
+}
+
+/** 单行底部悬浮控制栏外框：大屏左右留白 36.dp、最大居中宽度 880.dp。 */
+internal fun Modifier.inlineChromeFrame(metrics: InlineBottomBarMetrics): Modifier =
+    padding(horizontal = metrics.horizontalMargin).widthIn(max = metrics.maxBarWidth).fillMaxWidth()
+
+/** 单行底部悬浮模式下的迷你播放条水平定位与动态拓宽框架（布局阶段读取动画进度，避免重组）。 */
+internal fun Modifier.inlineMiniPlayerFrame(
+    metrics: InlineBottomBarMetrics,
+    compactProgressProvider: () -> Float,
+    searchProgressProvider: () -> Float
+): Modifier = inlineChromeFrame(metrics).layout { measurable, constraints ->
+    val totalWidthDp = constraints.maxWidth.toDp()
+    val (startDp, endDp) = computeInlineMiniPlayerInsets(
+        totalDockWidth = totalWidthDp,
+        metrics = metrics,
+        compactProgress = compactProgressProvider(),
+        searchProgress = searchProgressProvider()
+    )
+    val startPx = startDp.roundToPx().coerceAtLeast(0)
+    val endPx = endDp.roundToPx().coerceAtLeast(0)
+    val childMaxWidth = (constraints.maxWidth - startPx - endPx).coerceAtLeast(0)
+    val placeable = measurable.measure(
+        constraints.copy(minWidth = childMaxWidth, maxWidth = childMaxWidth)
+    )
+    layout(
+        width = constraints.constrainWidth(constraints.maxWidth),
+        height = placeable.height
+    ) {
+        placeable.placeRelative(startPx, 0)
+    }
+}
 
 /**
  * 底部导航栏与迷你播放条共用的水平居中框架。

@@ -1,26 +1,94 @@
 package com.example.seteasecloudmusic.core.ui.adaptive
 
 import androidx.compose.ui.unit.dp
+import com.example.seteasecloudmusic.feature.main.navigation.computeInlineBottomBarMetrics
+import com.example.seteasecloudmusic.feature.main.navigation.computeInlineExpandedTabsWidth
+import com.example.seteasecloudmusic.feature.main.navigation.computeInlineMiniPlayerInsets
+import com.example.seteasecloudmusic.feature.main.navigation.computeInlineMiniPlayerLiftY
 import org.junit.Assert.*
 import org.junit.Test
 
 class AdaptiveWindowPolicyTest {
-    @Test fun navigationRailActivatesOnlyForTallLandscapeWindows() {
-        // 普通手机竖屏、大/中折叠外屏竖屏与平板/展开态竖屏统一保留底部悬浮 Dock
-        assertFalse(AdaptiveWindowInfo(393.dp, 850.dp).useNavigationRail)
-        assertFalse(AdaptiveWindowInfo(443.dp, 970.dp).useNavigationRail)
-        assertFalse(AdaptiveWindowInfo(460.dp, 760.dp).useNavigationRail)
-        assertFalse(AdaptiveWindowInfo(560.dp, 760.dp).useNavigationRail)
-        assertFalse(AdaptiveWindowInfo(851.dp, 883.dp).useNavigationRail)
-        assertFalse(AdaptiveWindowInfo(800.dp, 1280.dp).useNavigationRail)
+    @Test fun bottomFloatingDockReplacesSideRailAcrossAllWindowSizes() {
+        val compactWindows = listOf(
+            AdaptiveWindowInfo(393.dp, 850.dp),
+            AdaptiveWindowInfo(443.dp, 970.dp),
+            AdaptiveWindowInfo(460.dp, 760.dp),
+            AdaptiveWindowInfo(560.dp, 760.dp)
+        )
+        compactWindows.forEach { info ->
+            assertFalse(info.useNavigationRail)
+            assertFalse(info.useInlineBottomBar)
+        }
 
-        // 横屏且高度 >= 400.dp 启用侧边栏；矮小横屏窗口保持底栏可达
-        assertTrue(AdaptiveWindowInfo(850.dp, 420.dp).useNavigationRail)
-        assertTrue(AdaptiveWindowInfo(760.dp, 560.dp).useNavigationRail)
-        assertTrue(AdaptiveWindowInfo(883.dp, 852.dp).useNavigationRail)
-        assertTrue(AdaptiveWindowInfo(1280.dp, 800.dp).useNavigationRail)
-        assertFalse(AdaptiveWindowInfo(850.dp, 393.dp).useNavigationRail)
-        assertFalse(AdaptiveWindowInfo(850.dp, 280.dp).useNavigationRail)
+        // 平板横竖屏、折叠屏展开态与手机横屏统一改用底部单行悬浮控制栏，不再启用右侧边栏
+        val wideWindows = listOf(
+            AdaptiveWindowInfo(851.dp, 883.dp),
+            AdaptiveWindowInfo(800.dp, 1280.dp),
+            AdaptiveWindowInfo(850.dp, 420.dp),
+            AdaptiveWindowInfo(760.dp, 560.dp),
+            AdaptiveWindowInfo(883.dp, 852.dp),
+            AdaptiveWindowInfo(1280.dp, 800.dp),
+            AdaptiveWindowInfo(850.dp, 393.dp),
+            AdaptiveWindowInfo(850.dp, 280.dp)
+        )
+        wideWindows.forEach { info ->
+            assertFalse(info.useNavigationRail)
+            assertTrue(info.useInlineBottomBar)
+        }
+    }
+
+    @Test fun inlineBottomBarMetricsKeepConsistentGapsAndWidenMiniPlayerOnCollapse() {
+        val tabletMetrics = computeInlineBottomBarMetrics(windowWidth = 1280.dp)
+        assertEquals(36.dp, tabletMetrics.horizontalMargin)
+        assertEquals(48.dp, tabletMetrics.barHeight)
+        assertEquals(14.dp, tabletMetrics.itemGap)
+
+        val totalDockWidth = 880.dp
+        val tabsWidth = computeInlineExpandedTabsWidth(totalDockWidth, tabletMetrics)
+        val (expandedStart, expandedEnd) = computeInlineMiniPlayerInsets(
+            totalDockWidth = totalDockWidth,
+            metrics = tabletMetrics,
+            compactProgress = 0f,
+            searchProgress = 0f
+        )
+        assertEquals(tabsWidth + tabletMetrics.itemGap, expandedStart)
+        assertEquals(tabletMetrics.barHeight + tabletMetrics.itemGap, expandedEnd)
+        val expandedMiniWidth = totalDockWidth - expandedStart - expandedEnd
+        assertTrue("Expanded mini player should stay roomy", expandedMiniWidth >= tabletMetrics.minMiniPlayerWidth)
+
+        // 列表滚动收起左侧 Tab 胶囊后，迷你播放条向左延展补位且与两端保持 14.dp 间距
+        val (compactStart, compactEnd) = computeInlineMiniPlayerInsets(
+            totalDockWidth = totalDockWidth,
+            metrics = tabletMetrics,
+            compactProgress = 1f,
+            searchProgress = 0f
+        )
+        assertEquals(tabletMetrics.barHeight + tabletMetrics.itemGap, compactStart)
+        assertEquals(tabletMetrics.barHeight + tabletMetrics.itemGap, compactEnd)
+        val compactMiniWidth = totalDockWidth - compactStart - compactEnd
+        assertTrue("Mini player should widen when tabs collapse", compactMiniWidth > expandedMiniWidth)
+
+        // 搜索展开时迷你播放条水平铺满并抬升至搜索栏正上方
+        val (searchStart, searchEnd) = computeInlineMiniPlayerInsets(
+            totalDockWidth = totalDockWidth,
+            metrics = tabletMetrics,
+            compactProgress = 0f,
+            searchProgress = 1f
+        )
+        assertEquals(0.dp, searchStart)
+        assertEquals(0.dp, searchEnd)
+        assertEquals(0.dp, computeInlineMiniPlayerLiftY(tabletMetrics, 0f))
+        assertEquals(-(tabletMetrics.barHeight + tabletMetrics.searchLiftGap), computeInlineMiniPlayerLiftY(tabletMetrics, 1f))
+    }
+
+    @Test fun inlineBottomBarReservesMinimumMiniPlayerWidthAtNarrowestWideBreakpoint() {
+        val metrics = computeInlineBottomBarMetrics(windowWidth = 600.dp, fontScale = 1.5f)
+        assertEquals(20.dp, metrics.horizontalMargin)
+        val totalDockWidth = 600.dp - metrics.horizontalMargin * 2
+        val (start, end) = computeInlineMiniPlayerInsets(totalDockWidth, metrics, compactProgress = 0f, searchProgress = 0f)
+        val miniWidth = totalDockWidth - start - end
+        assertTrue("Mini player width ($miniWidth) must respect minimum width", miniWidth >= metrics.minMiniPlayerWidth)
     }
 
     @Test fun detailsUseTwoPanesOnlyForTabletAndUnfoldedContentSizes() {

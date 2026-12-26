@@ -15,8 +15,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.example.seteasecloudmusic.feature.main.navigation.computeInlineBottomBarMetrics
+import com.example.seteasecloudmusic.feature.main.navigation.computeInlineExpandedTabsWidth
+import com.example.seteasecloudmusic.feature.main.navigation.computeInlineMiniPlayerLiftY
 import com.example.seteasecloudmusic.feature.main.navigation.horizontalChromeFrame
 import com.example.seteasecloudmusic.feature.main.navigation.horizontalMiniPlayerFrame
+import com.example.seteasecloudmusic.feature.main.navigation.inlineChromeFrame
+import com.example.seteasecloudmusic.feature.main.navigation.inlineMiniPlayerFrame
 import com.example.seteasecloudmusic.core.ui.navigation.LocalNavigationScrollState
 import com.example.seteasecloudmusic.core.ui.navigation.NavigationScrollState
 import com.example.seteasecloudmusic.core.ui.navigation.rememberNavigationScrollState
@@ -61,7 +66,6 @@ import androidx.compose.ui.util.lerp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.seteasecloudmusic.core.model.Track
-import com.example.seteasecloudmusic.core.ui.components.UserAvatarButton
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
 import com.example.seteasecloudmusic.core.player.PlayerStatus
 import com.example.seteasecloudmusic.feature.auth.presentation.AuthViewModel
@@ -82,7 +86,6 @@ import com.example.seteasecloudmusic.feature.player.presentation.PlayerViewModel
 import com.example.seteasecloudmusic.core.ui.components.Ios26NetworkOfflineDialog
 import com.example.seteasecloudmusic.core.ui.components.LocalGlassBackdrop
 import com.example.seteasecloudmusic.core.ui.components.LocalPageVisible
-import com.example.seteasecloudmusic.core.ui.components.LiquidGlassPanel
 import com.example.seteasecloudmusic.core.ui.components.GlassDefaults
 import com.example.seteasecloudmusic.core.ui.components.GlassSliderDefaults
 import com.example.seteasecloudmusic.core.ui.components.LiquidGlassActiveDroplet
@@ -170,10 +173,7 @@ fun AppNavigation(
 ) {
     val context = LocalContext.current
     val window = LocalAdaptiveWindow.current
-    val useRail = window.useNavigationRail
-    val railPadding = if (useRail) window.sideControlWidth else 0.dp
-    val railStartPadding = if (window.sideControlsAtStart) railPadding else 0.dp
-    val railEndPadding = if (window.sideControlsAtStart) 0.dp else railPadding
+    val useInlineBottomBar = window.useInlineBottomBar
     val navigationState: AppNavigationState = viewModel()
     val homeViewModel: HomeViewModel = hiltViewModel()
     val radioViewModel: RadioViewModel = hiltViewModel()
@@ -232,12 +232,6 @@ fun AppNavigation(
             Toast.makeText(rootContext, message, Toast.LENGTH_SHORT).show()
         }
     }
-    val hasSearchPlaylistDetailFlow = remember(searchViewModel) {
-        searchViewModel.uiState
-            .map { it.activePlaylistDetail != null }
-            .distinctUntilChanged()
-    }
-    val hasSearchPlaylistDetail by hasSearchPlaylistDetailFlow.collectAsStateWithLifecycle(initialValue = false)
     val effectiveArtworkUrl = activeArtworkUrl ?: nowPlayingArtworkUrl
     // 仅在全屏播放页打开时加载高分辨率封面，避免与冷启动列表大图争抢解码与带宽；未打开时迷你播放条使用 128px 缩略图
     val highResArtworkRequest = rememberHighResArtworkRequest(
@@ -447,11 +441,14 @@ fun AppNavigation(
     }
 
     // 共享底栏与迷你条几何参数（统一按此比例计算圆角与槽位）
-    val horizontalPadding = 20.dp // 底栏及迷你播放条左右外边距
-    val navBarHeight = 54.dp // 底部导航胶囊与搜索圆形按钮统一高度
-    val mainSearchGap = 12.dp // 正常态主导航条与右侧搜索按钮的间距
-    val miniPlayerNavGap = 12.dp // 展开态迷你播放条与底部导航栏之间的垂直间距
-    val searchButtonWidth = navBarHeight
+    val inlineMetrics = remember(window.width, rootDensity.fontScale) {
+        computeInlineBottomBarMetrics(window.width, rootDensity.fontScale)
+    }
+    val horizontalPadding = if (useInlineBottomBar) inlineMetrics.horizontalMargin else 20.dp // 底栏及迷你播放条左右外边距
+    val navBarHeight = if (useInlineBottomBar) inlineMetrics.barHeight else 54.dp // 底部导航胶囊与搜索圆形按钮统一高度
+    val bottomBarBottomMargin = if (useInlineBottomBar) inlineMetrics.bottomMargin else 6.dp
+    val mainSearchGap = if (useInlineBottomBar) inlineMetrics.itemGap else 12.dp // 正常态主导航条与右侧搜索按钮的间距
+    val miniPlayerNavGap = if (useInlineBottomBar) inlineMetrics.searchLiftGap else 12.dp // 展开态迷你播放条与底部导航栏之间的垂直间距
     val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val searchContentTopPadding = statusBarTopPadding + 86.dp // 顶部安全区与大标题预留偏移
     // 使用 RoundedRectangle 实现 G² 连续圆角，与底栏半高对齐
@@ -487,16 +484,18 @@ fun AppNavigation(
 
     val navigationScroll = rememberNavigationScrollState(
         viewport = activeViewport,
-        enabled = !useRail && !isSearchExpanded && !showNowPlaying
+        enabled = !isSearchExpanded && !showNowPlaying
     )
 
-    val shouldCompactMiniPlayer = !useRail && navigationScroll.compactTarget && !isSearchExpanded && !showNowPlaying
+    // 单行内联模式下迷你播放条与底栏同行且随滚动向左拓宽，不执行纵向双行下沉
+    val shouldCompactMiniPlayer = !useInlineBottomBar && navigationScroll.compactTarget && !isSearchExpanded && !showNowPlaying
     val miniPlayerCenterTravel = navBarHeight + miniPlayerNavGap
     val miniPlayerChromeMotion = rememberMiniPlayerChromeMotion(
         compact = shouldCompactMiniPlayer,
         playerVisible = showNowPlaying,
         centerTravel = miniPlayerCenterTravel
     )
+    val inlineMiniPlayerContentProgress = remember { mutableFloatStateOf(0f) }
     val isPlayerOpaque by remember {
         derivedStateOf { showNowPlaying && nowPlayingProgress.value >= 0.999f }
     }
@@ -533,7 +532,7 @@ fun AppNavigation(
     val horizontalSafeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
     CompositionLocalProvider(
         LocalGlassBackdrop provides backdrop,
-        LocalContentBottomPadding provides (if (useRail) 112.dp else 150.dp), // 页面底部安全留白（需覆盖底栏与迷你播放条）
+        LocalContentBottomPadding provides (if (useInlineBottomBar) 96.dp else 150.dp), // 页面底部安全留白（单行内联 96.dp / 竖屏双行 150.dp）
         LocalPlayerArtwork provides sharedArtworkPair,
         LocalNavigationScrollState provides navigationScroll,
         LocalTrackNavigation provides trackNavigator
@@ -551,15 +550,10 @@ fun AppNavigation(
                 // 毛玻璃取景层：内容先渲染到此底层纹理，再供上层悬浮玻璃组件模糊采样
                 .layerBackdrop(backdrop)
         ) {
-            if (useRail) {
-                ExpandedChromeBackground(atStart = window.sideControlsAtStart)
-                ExpandedPlaylistChromeBackground(selectedIndexState, homeViewModel, radioViewModel, mineViewModel, searchViewModel)
-            }
             Box(
                 Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(horizontalSafeInsets)
-                    .padding(start = railStartPadding, end = railEndPadding)
                     .testTag("chrome_content")
             ) {
             AppPageContent(
@@ -604,27 +598,7 @@ fun AppNavigation(
             )
             }
         }
-        if (useRail && isSearchExpanded && selectedArtist?.pageIndex != SEARCH_PAGE_INDEX && albumOverlayState?.pageIndex != SEARCH_PAGE_INDEX && !hasSearchPlaylistDetail) {
-            Box(Modifier.fillMaxWidth().windowInsetsPadding(horizontalSafeInsets)
-                .padding(start = railStartPadding + 20.dp, end = railEndPadding + 20.dp)
-                .statusBarsPadding().padding(top = 68.dp), contentAlignment = Alignment.TopCenter) {
-                // 宽屏模式搜索页悬浮输入栏（最大宽度 680.dp、高度 54.dp、胶囊圆角 27.dp）
-                LiquidGlassPanel(Modifier.widthIn(max = 680.dp).fillMaxWidth().height(54.dp), cornerRadius = 27.dp) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(painterResource(R.drawable.ic_nav_search), null, Modifier.size(20.dp), tint = colors.accent)
-                        Spacer(Modifier.width(10.dp))
-                        SearchQueryInputContent(
-                            viewModel = searchViewModel,
-                            enabled = true,
-                            autoFocusOnExpand = pendingSearchAutoFocus,
-                            onAutoFocusConsumed = { pendingSearchAutoFocus = false },
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                        )
-                    }
-                }
-            }
-        }
-        // 悬浮底部导航栏与搜索按钮
+        // 悬浮底部导航栏与搜索按钮（竖屏双层 Dock / 平板及横屏单行悬浮 Dock 共用）
         val isBottomChromeHidden by PlayerEntryPoints.isBottomChromeHidden.collectAsStateWithLifecycle()
         val bottomChromeHideProgressState = animateFloatAsState(
             targetValue = if (isBottomChromeHidden) 1f else 0f,
@@ -635,7 +609,7 @@ fun AppNavigation(
         val isBottomChromeVisible by remember {
             derivedStateOf { bottomChromeHideProgressState.value < 0.999f }
         }
-        if (!useRail && isBottomChromeVisible) {
+        if (isBottomChromeVisible) {
         BoxWithConstraints(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -643,9 +617,15 @@ fun AppNavigation(
                 .drawWithContent { if (!isPlayerOpaque) drawContent() }
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                // 底栏上下边距（底部预留 6.dp 悬浮感并叠加键盘偏移）
-                .padding(top = 16.dp, bottom = 6.dp + animatedImeOffset)
-                .horizontalChromeFrame(horizontalPadding)
+                // 底栏上下边距（底部预留悬浮感并叠加键盘偏移）
+                .padding(top = 16.dp, bottom = bottomBarBottomMargin + animatedImeOffset)
+                .then(
+                    if (useInlineBottomBar) {
+                        Modifier.inlineChromeFrame(inlineMetrics)
+                    } else {
+                        Modifier.horizontalChromeFrame(horizontalPadding)
+                    }
+                )
                 .height(navBarHeight).testTag("horizontal_glass_dock")
                 .graphicsLayer {
                     val playerOpenSink = (nowPlayingProgress.value * 1.25f).coerceIn(0f, 1f) // 播放页展开时底栏提前加速淡出
@@ -660,9 +640,13 @@ fun AppNavigation(
         ) {
             val totalWidth = maxWidth
             val ballSize = navBarHeight
-            val normalLeftWidth = totalWidth - ballSize - mainSearchGap
+            val normalLeftWidth = if (useInlineBottomBar) {
+                computeInlineExpandedTabsWidth(totalWidth, inlineMetrics)
+            } else {
+                totalWidth - ballSize - mainSearchGap
+            }
 
-            val searchGap = 10.dp // 搜索展开态下两侧圆形按钮与中间搜索框的间距
+            val searchGap = if (useInlineBottomBar) inlineMetrics.itemGap else 10.dp // 搜索展开态下两侧圆形按钮与中间搜索框的间距
             val searchBarStartX = totalWidth - ballSize // 搜索按钮收起态起始 X（右侧圆钮位置）
             val searchBarTargetX = ballSize + searchGap // 搜索栏展开态目标 X（紧邻左侧主导航圆钮）
             val searchBarTargetWidth = totalWidth - (ballSize * 2) - (searchGap * 2) // 搜索栏展开态宽度
@@ -716,7 +700,8 @@ fun AppNavigation(
                         isSearchExpanded = isSearchExpanded,
                         searchProgressState = searchProgressState,
                         compactProgress = navigationScroll.compactProgress,
-                        isSelectedLayer = true
+                        isSelectedLayer = true,
+                        isHorizontalLayout = useInlineBottomBar
                     )
                 }
 
@@ -798,7 +783,8 @@ fun AppNavigation(
                                     isSearchExpanded = isSearchExpanded,
                                     searchProgressState = searchProgressState,
                                     compactProgress = navigationScroll.compactProgress,
-                                    isSelectedLayer = false
+                                    isSelectedLayer = false,
+                                    isHorizontalLayout = useInlineBottomBar
                                 )
                             },
                             selectedContent = selectedTabsLayer
@@ -836,7 +822,11 @@ fun AppNavigation(
                             containerWidth = normalLeftWidth,
                             containerHeight = navBarHeight,
                             cornerRadius = cornerRadius,
-                            maxPressScale = GlassSliderDefaults.MaxPressScale,
+                            maxPressScale = if (useInlineBottomBar) {
+                                GlassSliderDefaults.CompactMaxPressScale
+                            } else {
+                                GlassSliderDefaults.MaxPressScale
+                            },
                             alphaProvider = thumbAlphaProvider,
                             isWarmingUp = isWarmingUpDroplet,
                             modifier = Modifier.align(Alignment.TopStart)
@@ -1028,12 +1018,13 @@ fun AppNavigation(
         }
         }
 
-        // 迷你播放条常规态距底部偏移（底栏高度 + 间距 + 键盘偏移）
-        val normalMiniPlayerBottom = (if (useRail) 18.dp else 6.dp + navBarHeight + miniPlayerNavGap) + animatedImeOffset
-        // 迷你播放条高度（侧栏模式 60.dp，底栏模式与底栏等高）
-        val currentMiniPlayerHeight = if (useRail) 60.dp else navBarHeight
+        // 迷你播放条常规态距底部偏移：单行内联模式与底栏同行，竖屏模式位于底栏正上方
+        val normalMiniPlayerBottom = (
+            if (useInlineBottomBar) bottomBarBottomMargin else bottomBarBottomMargin + navBarHeight + miniPlayerNavGap
+        ) + animatedImeOffset
+        val currentMiniPlayerHeight = navBarHeight
 
-        if (isBottomChromeVisible && !useRail) {
+        if (isBottomChromeVisible) {
             val sharesArtworkNow = if (showNowPlaying) {
                 nowPlayingBoundsRevision // 仅在打开/关闭全屏播放页时订阅坐标变更
                 val activeSourceArtwork = frozenOpeningArtworkBounds ?: miniPlayerBoundsRef.artwork
@@ -1043,9 +1034,9 @@ fun AppNavigation(
             }
             SearchMiniPlayerBar(
                 backdrop = backdrop,
-                cornerRadius = if (useRail) 30.dp else cornerRadius,
+                cornerRadius = cornerRadius,
                 playbackStateFlow = playerViewModel.playbackState,
-                contentProgress = miniPlayerChromeMotion.contentProgress,
+                contentProgress = if (useInlineBottomBar) inlineMiniPlayerContentProgress else miniPlayerChromeMotion.contentProgress,
                 playerTransitionProgress = nowPlayingProgress.asState(),
                 enabled = !showNowPlaying && !isBottomChromeHidden,
                 onPlayPauseClick = { playerViewModel.onPlayPause() },
@@ -1070,27 +1061,37 @@ fun AppNavigation(
                     }
                 },
                 hideArtwork = sharesArtworkNow || (showNowPlaying && nowPlayingProgress.value > 0.02f),
+                artworkBaseSize = if (useInlineBottomBar) 32.dp else 34.dp,
+                horizontalContentPadding = if (useInlineBottomBar) 10.dp else 12.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .zIndex(1f)
                     .drawWithContent { if (!isPlayerOpaque) drawContent() }
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                    .padding(
-                        start = railStartPadding,
-                        end = railEndPadding,
-                        bottom = normalMiniPlayerBottom
-                    )
+                    .padding(bottom = normalMiniPlayerBottom)
                     .offset {
-                        IntOffset(
-                            0,
+                        val yPx = if (useInlineBottomBar) {
+                            computeInlineMiniPlayerLiftY(inlineMetrics, searchProgressState.value).roundToPx()
+                        } else {
                             (miniPlayerChromeMotion.verticalProgress.value * miniPlayerCenterTravel.toPx()).roundToInt()
-                        )
+                        }
+                        IntOffset(0, yPx)
                     }
-                    .horizontalMiniPlayerFrame(
-                        progressProvider = { miniPlayerChromeMotion.horizontalProgress.value },
-                        horizontalPadding = horizontalPadding,
-                        buttonSize = navBarHeight
+                    .then(
+                        if (useInlineBottomBar) {
+                            Modifier.inlineMiniPlayerFrame(
+                                metrics = inlineMetrics,
+                                compactProgressProvider = { navigationScroll.compactProgress.value },
+                                searchProgressProvider = { searchProgressState.value }
+                            )
+                        } else {
+                            Modifier.horizontalMiniPlayerFrame(
+                                progressProvider = { miniPlayerChromeMotion.horizontalProgress.value },
+                                horizontalPadding = horizontalPadding,
+                                buttonSize = navBarHeight
+                            )
+                        }
                     )
                     .height(currentMiniPlayerHeight)
                     .graphicsLayer {
@@ -1107,55 +1108,6 @@ fun AppNavigation(
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
             )
-        }
-        if (useRail && !showNowPlaying) {
-            MusicNavigationRail(selectedIndexState.intValue, { index ->
-                if (index == SEARCH_PAGE_INDEX && isSearchExpanded) {
-                    searchViewModel.onClearQuery()
-                    selectedIndexState.intValue = lastActiveTab
-                } else {
-                    if (selectedIndexState.intValue == index) {
-                        when (index) {
-                            0 -> homeViewModel.closePlaylistDetail()
-                            1 -> radioViewModel.closePlaylistDetail()
-                            2 -> mineViewModel.closePlaylistDetail()
-                        }
-                        if (selectedArtist?.pageIndex == index) {
-                            selectedArtist = null
-                        }
-                    }
-                    if (index == SEARCH_PAGE_INDEX &&
-                        !isSearchExpanded &&
-                        selectedArtist?.pageIndex != SEARCH_PAGE_INDEX &&
-                        albumOverlayState?.pageIndex != SEARCH_PAGE_INDEX &&
-                        !hasSearchPlaylistDetail
-                    ) {
-                        pendingSearchAutoFocus = true
-                    }
-                    selectedIndexState.intValue = index
-                }
-            }, backdrop, Modifier.align(if (window.sideControlsAtStart) Alignment.CenterStart else Alignment.CenterEnd).zIndex(2f),
-                header = {
-                    UserAvatarButton(authUiState.authSession?.avatarUrl, authUiState.authSession?.nickname,
-                        { showAccountSheet = true }, size = 44.dp, sideControl = true)
-                }, miniPlayer = { inOverflow, closeOverflow ->
-                    SideMiniPlayer(playerViewModel.playbackState, backdrop,
-                        { closeOverflow(); openPlayer(it) }, { closeOverflow(); playerViewModel.onPlayPause() }, { closeOverflow(); showPlaylistQueueSheet = true },
-                        {
-                            val next = if (inOverflow) null else it
-                            if (miniPlayerBoundsRef.container != next) {
-                                miniPlayerBoundsRef.container = next
-                                if (showNowPlaying) nowPlayingBoundsRevision++
-                            }
-                        },
-                        {
-                            val next = if (inOverflow) null else it
-                            if (miniPlayerBoundsRef.artwork != next) {
-                                miniPlayerBoundsRef.artwork = next
-                                if (showNowPlaying) nowPlayingBoundsRevision++
-                            }
-                        })
-                })
         }
         if (showNowPlaying) {
             nowPlayingBoundsRevision
@@ -1491,8 +1443,12 @@ private fun AppPageContent(
 
                         3 -> SearchRoute(
                             viewModel = searchViewModel,
-                            topContentPadding = topContentPadding + (if (LocalAdaptiveWindow.current.useNavigationRail) 60.dp else 0.dp),
-                            bottomContentPadding = bottomContentPadding,
+                            topContentPadding = topContentPadding,
+                            bottomContentPadding = if (LocalAdaptiveWindow.current.useInlineBottomBar) {
+                                maxOf(bottomContentPadding, 150.dp + imeOffset)
+                            } else {
+                                bottomContentPadding
+                            },
                             onArtistClick = { artistId, artistName, artistCoverUrl ->
                                 onArtistClick(3, artistId, artistName, artistCoverUrl)
                             },
