@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import com.example.seteasecloudmusic.core.ui.adaptive.horizontalCutoutSafePadding
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawPlainBackdrop
@@ -103,6 +104,7 @@ fun AppleMusicMorphingTopBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalCutoutSafePadding()
                 .padding(top = statusBarHeight)
                 .offset {
                     val f = collapseFractionProvider().coerceIn(0f, 1f)
@@ -427,10 +429,11 @@ fun AppleMusicCollapsedTopBar(
             )
         }
 
-        // 导航栏内容区域（状态栏高度之下）
+        // 导航栏内容区域（状态栏高度之下，水平避让挖孔/摄像头）
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalCutoutSafePadding()
                 .padding(top = statusBarHeight)
                 .height(52.dp)
                 .padding(horizontal = 20.dp),

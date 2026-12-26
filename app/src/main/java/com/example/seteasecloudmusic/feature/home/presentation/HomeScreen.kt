@@ -235,7 +235,7 @@ internal fun HomeScreenContent(
     lazyListState: LazyListState = rememberLazyListState(),
     isForeground: Boolean = true
 ) {
-    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val statusBarHeight = safeTopBarPadding()
     val collapseFractionState = rememberAppleMusicCollapseFraction(
         lazyListState = lazyListState,
         collapseThresholdDp = AppleMusicTopBarDefaults.CollapseThreshold
@@ -285,7 +285,7 @@ internal fun HomeScreenContent(
             Box(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.fillMaxSize().layerBackdrop(homeBackdrop)) {
                     AmbientTopPinkBackground(baseColor = HomeBackground)
-                AdaptiveContent {
+                AdaptiveContent(modifier = Modifier.horizontalCutoutSafePadding()) {
                 AppPullToRefresh(
                     isRefreshing = uiState.isLoading && uiState.tracks.isNotEmpty(),
                     onRefresh = onRefreshClick,

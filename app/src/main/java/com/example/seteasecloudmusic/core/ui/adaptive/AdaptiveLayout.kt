@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -36,10 +37,11 @@ data class AdaptiveWindowInfo(
 
     /**
      * 是否使用横排单行底部悬浮控制栏：
-     * 宽屏窗口（平板、展开态大屏及手机横屏，`width >= 600.dp`）将导航胶囊、迷你播放条与搜索按钮排布在底部同一悬浮行内；
+     * 宽屏窗口（平板、展开态大屏，`width >= 600.dp`）及所有横屏窗口（含手机横屏，`width > height`）
+     * 将导航胶囊、迷你播放条与搜索按钮排布在底部同一悬浮行内；
      * 紧凑竖屏（`< 600.dp`）维持上下双层底部悬浮 Dock。
      */
-    val useInlineBottomBar get() = isRegularWidth
+    val useInlineBottomBar get() = isRegularWidth || width > height
 
     /**
      * 侧边导航栏已统一替换为底部悬浮控制栏，保留该只读属性为 false 以兼容既有自适应调用点。
@@ -77,6 +79,21 @@ val LocalContentBottomPadding = staticCompositionLocalOf { 120.dp }
 
 /** 标识当前子树是否已处于双栏拆分容器内，避免嵌套拆分。 */
 val LocalPaneAlreadySplit = staticCompositionLocalOf { false }
+
+/**
+ * 水平方向系统栏与挖孔/摄像头安全区避让：
+ * 页面背景满屏延伸至摄像头区域，前景内容与操作控件通过此修饰符避开挖孔及横屏导航栏。
+ */
+fun Modifier.horizontalCutoutSafePadding(): Modifier = composed {
+    windowInsetsPadding(
+        WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
+    )
+}
+
+/** 顶部状态栏与摄像头挖孔的并集安全高度，确保顶栏与列表内容在横竖屏下均不与摄像头重叠。 */
+@Composable
+fun safeTopBarPadding(): Dp =
+    WindowInsets.statusBars.union(WindowInsets.displayCutout).asPaddingValues().calculateTopPadding()
 
 @Composable
 fun ProvideAdaptiveWindow(activity: Activity, content: @Composable () -> Unit) {

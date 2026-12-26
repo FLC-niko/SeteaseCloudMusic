@@ -81,6 +81,8 @@ import kotlin.math.roundToInt
 import com.example.seteasecloudmusic.R
 import com.example.seteasecloudmusic.core.model.Track
 import com.example.seteasecloudmusic.core.ui.adaptive.LocalContentBottomPadding
+import com.example.seteasecloudmusic.core.ui.adaptive.horizontalCutoutSafePadding
+import com.example.seteasecloudmusic.core.ui.adaptive.safeTopBarPadding
 import com.example.seteasecloudmusic.core.ui.components.LiquidGlassCircleButton
 import com.example.seteasecloudmusic.core.ui.components.ProgressiveTopBlur
 import com.example.seteasecloudmusic.core.ui.components.verticalElasticOverscroll
@@ -123,7 +125,7 @@ internal fun CompactPlaylistDetailScreen(
     lazyListState: androidx.compose.foundation.lazy.LazyListState,
     isTransitioning: Boolean = false
 ) {
-    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val statusBarHeight = safeTopBarPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -200,6 +202,7 @@ internal fun CompactPlaylistDetailScreen(
                 state = lazyListState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .horizontalCutoutSafePadding()
                     .playlistReorderGesture(state = dragReorderState, enabled = isEditMode && canReorder)
                     .verticalElasticOverscroll(),
                 contentPadding = PaddingValues(
@@ -407,6 +410,7 @@ internal fun CompactPlaylistDetailScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalCutoutSafePadding()
                         .padding(top = statusBarHeight + 8.dp, start = 16.dp, end = 16.dp)
                         .align(Alignment.TopCenter)
                 ) {
@@ -471,6 +475,7 @@ internal fun CompactPlaylistDetailScreen(
                                 Modifier
                             }
                         )
+                        .horizontalCutoutSafePadding()
                         .statusBarsPadding()
                 ) {
                 Row(

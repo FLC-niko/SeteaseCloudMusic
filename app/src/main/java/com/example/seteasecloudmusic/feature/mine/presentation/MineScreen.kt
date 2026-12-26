@@ -163,7 +163,7 @@ fun MineScreen(
     onDeleteTracks: ((Long, Set<Long>) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val statusBarHeight = safeTopBarPadding()
 
     val permissionToRequest = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -250,6 +250,7 @@ fun MineScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .horizontalCutoutSafePadding()
                     .padding(
                         start = 20.dp,
                         end = 20.dp,
@@ -277,7 +278,7 @@ fun MineScreen(
             AppPullToRefresh(
                 isRefreshing = uiState.isRefreshing,
                 onRefresh = onRefresh,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().horizontalCutoutSafePadding(),
                 contentPadding = PaddingValues(top = statusBarHeight + 56.dp)
             ) {
             LazyColumn(

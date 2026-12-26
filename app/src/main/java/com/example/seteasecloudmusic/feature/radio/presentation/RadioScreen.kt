@@ -240,7 +240,7 @@ internal fun RadioScreenContent(
     isForeground: Boolean = true,
     onRefreshClick: () -> Unit = onRetryClick
 ) {
-    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val statusBarHeight = safeTopBarPadding()
     val collapseFractionState = rememberAppleMusicCollapseFraction(
         lazyListState = lazyListState,
         collapseThresholdDp = AppleMusicTopBarDefaults.CollapseThreshold
@@ -270,6 +270,7 @@ internal fun RadioScreenContent(
             AmbientTopPinkBackground(baseColor = RadioBackground)
         // 分区顶部间距：大屏（>= 800.dp）16.dp，手机 26.dp
         val sectionTopPadding = if (LocalAdaptiveWindow.current.width >= 800.dp) 16.dp else 26.dp
+        AdaptiveContent(modifier = Modifier.horizontalCutoutSafePadding()) {
         AppPullToRefresh(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefreshClick,
@@ -465,6 +466,7 @@ internal fun RadioScreenContent(
         }
         }
         }
+        }
 
         // 连续一体式折叠顶栏
         AppleMusicMorphingTopBar(
@@ -524,7 +526,7 @@ internal fun RadioScreenContent(
         }
     }    }
     }
-    RetainedMusicFeed(!split) { AdaptiveContent { feed() } }
+    RetainedMusicFeed(!split) { feed() }
     if (split) {
         val detail = uiState.activePlaylistDetail
         if (detail != null) {

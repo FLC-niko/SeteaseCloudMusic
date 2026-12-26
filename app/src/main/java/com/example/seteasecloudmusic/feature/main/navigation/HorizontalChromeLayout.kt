@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
 internal data class InlineBottomBarMetrics(
     val barHeight: Dp = 48.dp,
     val cornerRadius: Dp = 24.dp,
-    val horizontalMargin: Dp = 36.dp,
+    val horizontalMargin: Dp = 20.dp,
     val maxBarWidth: Dp = 880.dp,
     val itemGap: Dp = 14.dp,
     val desiredTabsWidth: Dp = 258.dp,
@@ -33,9 +33,26 @@ internal fun computeInlineBottomBarMetrics(
     windowWidth: Dp,
     fontScale: Float = 1f
 ): InlineBottomBarMetrics = InlineBottomBarMetrics(
-    horizontalMargin = if (windowWidth >= 720.dp) 36.dp else 20.dp,
-    desiredTabsWidth = if (fontScale >= 1.35f) 282.dp else 258.dp
+    horizontalMargin = 20.dp,
+    maxBarWidth = 880.dp,
+    desiredTabsWidth = when {
+        windowWidth < 560.dp -> 228.dp
+        fontScale >= 1.35f -> 282.dp
+        else -> 258.dp
+    },
+    minMiniPlayerWidth = if (windowWidth < 560.dp) 168.dp else 220.dp
 )
+
+/**
+ * 计算相对于整屏对称的水平边距：
+ * 取左右系统栏/摄像头安全区的较大值再叠加页面内容水平边距（20.dp），
+ * 使摄像头一侧与页面内容边缘严格对齐，同时另一侧相对整屏完全对称。
+ */
+internal fun computeSymmetricInlineEdgePadding(
+    safeStart: Dp,
+    safeEnd: Dp,
+    contentHorizontalMargin: Dp
+): Dp = maxOf(safeStart, safeEnd) + contentHorizontalMargin
 
 /** 在保证迷你播放条至少拥有 [InlineBottomBarMetrics.minMiniPlayerWidth] 的前提下计算左侧横排 Tab 胶囊展开宽度。 */
 internal fun computeInlineExpandedTabsWidth(
@@ -78,16 +95,21 @@ internal fun computeInlineMiniPlayerLiftY(
     return -((metrics.barHeight + metrics.searchLiftGap) * lift)
 }
 
-/** 单行底部悬浮控制栏外框：大屏左右留白 36.dp、最大居中宽度 880.dp。 */
-internal fun Modifier.inlineChromeFrame(metrics: InlineBottomBarMetrics): Modifier =
-    padding(horizontal = metrics.horizontalMargin).widthIn(max = metrics.maxBarWidth).fillMaxWidth()
+/** 单行底部悬浮控制栏外框：居中最大宽度 880.dp（可选是否附带基础左右边距）。 */
+internal fun Modifier.inlineChromeFrame(
+    metrics: InlineBottomBarMetrics,
+    applyHorizontalMargin: Boolean = true
+): Modifier = then(
+    if (applyHorizontalMargin) Modifier.padding(horizontal = metrics.horizontalMargin) else Modifier
+).widthIn(max = metrics.maxBarWidth).fillMaxWidth()
 
 /** 单行底部悬浮模式下的迷你播放条水平定位与动态拓宽框架（布局阶段读取动画进度，避免重组）。 */
 internal fun Modifier.inlineMiniPlayerFrame(
     metrics: InlineBottomBarMetrics,
     compactProgressProvider: () -> Float,
-    searchProgressProvider: () -> Float
-): Modifier = inlineChromeFrame(metrics).layout { measurable, constraints ->
+    searchProgressProvider: () -> Float,
+    applyHorizontalMargin: Boolean = true
+): Modifier = inlineChromeFrame(metrics, applyHorizontalMargin = applyHorizontalMargin).layout { measurable, constraints ->
     val totalWidthDp = constraints.maxWidth.toDp()
     val (startDp, endDp) = computeInlineMiniPlayerInsets(
         totalDockWidth = totalWidthDp,

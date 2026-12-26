@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.seteasecloudmusic.core.ui.adaptive.LocalAdaptiveWindow
+import com.example.seteasecloudmusic.core.ui.adaptive.horizontalCutoutSafePadding
 import com.example.seteasecloudmusic.core.ui.components.liquidGlassPanel
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
 import com.example.seteasecloudmusic.feature.auth.presentation.AccountLoginSheetContent
@@ -206,7 +207,7 @@ internal fun AccountFullScreenOverlay(
                 )
         )
 
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().horizontalCutoutSafePadding()) {
             // 主抽屉卡片：位移与缩放全部在 draw 阶段读取状态，既不触发重组也不触发布局。
             Box(
                 modifier = Modifier

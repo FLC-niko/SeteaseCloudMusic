@@ -48,12 +48,13 @@ internal fun SearchPageTopHeader(
     onAvatarClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier.fillMaxWidth()) {
+    val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)
+    Box(modifier = modifier.fillMaxWidth().horizontalCutoutSafePadding()) {
         LargePageTitle(
             title = "搜索",
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(safeTopInsets)
                 .padding(start = 20.dp, top = 14.dp)
         )
 
@@ -63,7 +64,7 @@ internal fun SearchPageTopHeader(
             onClick = onAvatarClick,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(safeTopInsets)
                 .padding(end = 20.dp, top = 14.dp)
         )
     }

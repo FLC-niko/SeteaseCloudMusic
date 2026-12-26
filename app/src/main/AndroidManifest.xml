@@ -48,6 +48,14 @@
             </intent-filter>
         </service>
 
+        <!-- 声明横竖屏均支持延伸至挖孔/摄像头区域，防止部分国产系统在横屏时将摄像头区强制涂黑 -->
+        <meta-data
+            android:name="android.notch_support"
+            android:value="true" />
+        <meta-data
+            android:name="notch.config"
+            android:value="portrait|landscape" />
+
         <!-- SuperLyric API 支持声明，供 HyperLyric / SuperLyric 识别为原生 API 歌词源 -->
         <meta-data
             android:name="superlyricapi"

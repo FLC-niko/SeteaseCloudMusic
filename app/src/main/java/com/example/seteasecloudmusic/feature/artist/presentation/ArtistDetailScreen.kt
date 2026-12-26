@@ -120,7 +120,9 @@ import com.example.seteasecloudmusic.core.ui.adaptive.AdaptiveTwoPane
 import com.example.seteasecloudmusic.core.ui.adaptive.LocalAdaptiveWindow
 import com.example.seteasecloudmusic.core.ui.adaptive.LocalContentBottomPadding
 import com.example.seteasecloudmusic.core.ui.adaptive.PredictiveBackMotion
+import com.example.seteasecloudmusic.core.ui.adaptive.horizontalCutoutSafePadding
 import com.example.seteasecloudmusic.core.ui.adaptive.rememberDeviceCornerRadius
+import com.example.seteasecloudmusic.core.ui.adaptive.safeTopBarPadding
 import com.example.seteasecloudmusic.core.ui.components.LiquidGlassCircleButton
 import com.example.seteasecloudmusic.core.ui.components.ProgressiveTopBlur
 import com.example.seteasecloudmusic.core.ui.components.verticalElasticOverscroll
@@ -296,7 +298,7 @@ fun ArtistDetailScreen(
 
     val ambientDarkColor by rememberArtistAmbientDarkColor(uiState.artistCoverUrl, isDark = isDark)
     val ambientColorState = rememberUpdatedState(ambientDarkColor)
-    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val statusBarHeight = safeTopBarPadding()
     val artistBackdrop = rememberLayerBackdrop {
         drawRect(ambientColorState.value)
         drawContent()
@@ -625,7 +627,7 @@ fun ArtistDetailScreen(
                     .layerBackdrop(artistBackdrop)
             ) {
                 AdaptiveTwoPane(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().horizontalCutoutSafePadding(),
                     // 左栏（封面与百科）占总宽比例
                     primaryFraction = 0.38f,
                     primary = {
@@ -701,6 +703,7 @@ fun ArtistDetailScreen(
                 Modifier
                     .fillMaxSize()
                     .layerBackdrop(artistBackdrop)
+                    .horizontalCutoutSafePadding()
             ) {
                 works()
             }
@@ -782,6 +785,7 @@ fun ArtistDetailScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalCutoutSafePadding()
                         .padding(top = statusBarHeight + 8.dp, start = 16.dp, end = 16.dp)
                         .align(Alignment.TopCenter)
                 ) {

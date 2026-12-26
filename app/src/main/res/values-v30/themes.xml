@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.SeteaseCloudMusic" parent="Base.Theme.SeteaseCloudMusic">
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+    </style>
+</resources>

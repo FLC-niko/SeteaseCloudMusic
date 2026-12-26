@@ -87,7 +87,9 @@ import com.example.seteasecloudmusic.core.ui.adaptive.AdaptiveTwoPane
 import com.example.seteasecloudmusic.core.ui.adaptive.LocalAdaptiveWindow
 import com.example.seteasecloudmusic.core.ui.adaptive.LocalContentBottomPadding
 import com.example.seteasecloudmusic.core.ui.adaptive.MusicPaneHeader
+import com.example.seteasecloudmusic.core.ui.adaptive.horizontalCutoutSafePadding
 import com.example.seteasecloudmusic.core.ui.adaptive.rememberDeviceCornerRadius
+import com.example.seteasecloudmusic.core.ui.adaptive.safeTopBarPadding
 import com.example.seteasecloudmusic.core.ui.components.LiquidGlassCircleButton
 import com.example.seteasecloudmusic.core.ui.components.ProgressiveTopBlur
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
@@ -464,7 +466,7 @@ fun PlaylistDetailScreen(
             color = solidBackgroundColor
         ) {
             if (embedded || split) {
-                val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                val statusBarHeight = safeTopBarPadding()
                 val songsTopInset = if (split) statusBarHeight else 0.dp
                 val solidBackgroundColorState = rememberUpdatedState(solidBackgroundColor)
                 val songsTopBackdrop = rememberLayerBackdrop {
@@ -686,6 +688,7 @@ fun PlaylistDetailScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
+                        .horizontalCutoutSafePadding()
                         .then(if (embedded) Modifier.statusBarsPadding() else Modifier)
                 ) {
                     if (split) {

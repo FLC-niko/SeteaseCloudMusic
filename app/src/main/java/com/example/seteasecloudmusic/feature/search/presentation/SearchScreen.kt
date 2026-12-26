@@ -270,7 +270,7 @@ fun SearchScreenContent(
         focusManager.clearFocus()
         action()
     }
-    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val statusBarHeight = safeTopBarPadding()
     // 结果区顶部内边距：在顶栏基础上额外为 44.dp 分类切换条及上下留白预留 58.dp
     val resultsTopPadding = topContentPadding + 58.dp
 
@@ -323,6 +323,7 @@ fun SearchScreenContent(
                         .layerBackdrop(searchBackdrop)
                 ) {
                     AmbientTopPinkBackground(baseColor = PageBackground)
+                    Box(modifier = Modifier.fillMaxSize().horizontalCutoutSafePadding()) {
                     when {
                         // 1. 用户尚未输入：展示空白状态（顶部搜索历史 + 底部热搜列表）
                         uiState.query.isEmpty() -> {
@@ -412,6 +413,7 @@ fun SearchScreenContent(
                             }
                         }
                     }
+                    }
                 }
 
                 // 顶部渐进高斯模糊（由顶至底模糊半径递减）
@@ -433,6 +435,7 @@ fun SearchScreenContent(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
+                            .horizontalCutoutSafePadding()
                             .padding(top = topContentPadding + 4.dp, start = 16.dp, end = 16.dp) // 分类标签栏外边距
                     )
                 }

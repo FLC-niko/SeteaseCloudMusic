@@ -5,6 +5,7 @@ import com.example.seteasecloudmusic.feature.main.navigation.computeInlineBottom
 import com.example.seteasecloudmusic.feature.main.navigation.computeInlineExpandedTabsWidth
 import com.example.seteasecloudmusic.feature.main.navigation.computeInlineMiniPlayerInsets
 import com.example.seteasecloudmusic.feature.main.navigation.computeInlineMiniPlayerLiftY
+import com.example.seteasecloudmusic.feature.main.navigation.computeSymmetricInlineEdgePadding
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -21,8 +22,8 @@ class AdaptiveWindowPolicyTest {
             assertFalse(info.useInlineBottomBar)
         }
 
-        // 平板横竖屏、折叠屏展开态与手机横屏统一改用底部单行悬浮控制栏，不再启用右侧边栏
-        val wideWindows = listOf(
+        // 平板横竖屏、折叠屏展开态与所有手机横屏统一使用底部单行悬浮控制栏，不再启用右侧边栏
+        val inlineBarWindows = listOf(
             AdaptiveWindowInfo(851.dp, 883.dp),
             AdaptiveWindowInfo(800.dp, 1280.dp),
             AdaptiveWindowInfo(850.dp, 420.dp),
@@ -30,17 +31,35 @@ class AdaptiveWindowPolicyTest {
             AdaptiveWindowInfo(883.dp, 852.dp),
             AdaptiveWindowInfo(1280.dp, 800.dp),
             AdaptiveWindowInfo(850.dp, 393.dp),
-            AdaptiveWindowInfo(850.dp, 280.dp)
+            AdaptiveWindowInfo(850.dp, 280.dp),
+            AdaptiveWindowInfo(560.dp, 360.dp),
+            AdaptiveWindowInfo(520.dp, 320.dp)
         )
-        wideWindows.forEach { info ->
+        inlineBarWindows.forEach { info ->
             assertFalse(info.useNavigationRail)
             assertTrue(info.useInlineBottomBar)
         }
     }
 
+    @Test fun compactPhoneLandscapeInlineBottomBarKeepsMinimumMiniPlayerWidth() {
+        val phoneMetrics = computeInlineBottomBarMetrics(windowWidth = 850.dp)
+        assertEquals(20.dp, phoneMetrics.horizontalMargin)
+        assertEquals(880.dp, phoneMetrics.maxBarWidth)
+        // 左侧摄像头挖孔 44.dp、右侧 0.dp 时，两端对称留白均为 64.dp（与左侧内容 44 + 20 对齐且相对整屏对称）
+        assertEquals(64.dp, computeSymmetricInlineEdgePadding(44.dp, 0.dp, phoneMetrics.horizontalMargin))
+        assertEquals(64.dp, computeSymmetricInlineEdgePadding(0.dp, 44.dp, phoneMetrics.horizontalMargin))
+
+        val compactMetrics = computeInlineBottomBarMetrics(windowWidth = 520.dp)
+        assertEquals(20.dp, compactMetrics.horizontalMargin)
+        val totalDockWidth = 520.dp - compactMetrics.horizontalMargin * 2
+        val (start, end) = computeInlineMiniPlayerInsets(totalDockWidth, compactMetrics, compactProgress = 0f, searchProgress = 0f)
+        val miniWidth = totalDockWidth - start - end
+        assertTrue("Compact landscape mini player width ($miniWidth) must respect minimum width", miniWidth >= compactMetrics.minMiniPlayerWidth)
+    }
+
     @Test fun inlineBottomBarMetricsKeepConsistentGapsAndWidenMiniPlayerOnCollapse() {
         val tabletMetrics = computeInlineBottomBarMetrics(windowWidth = 1280.dp)
-        assertEquals(36.dp, tabletMetrics.horizontalMargin)
+        assertEquals(20.dp, tabletMetrics.horizontalMargin)
         assertEquals(48.dp, tabletMetrics.barHeight)
         assertEquals(14.dp, tabletMetrics.itemGap)
 

@@ -18,6 +18,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.example.seteasecloudmusic.feature.main.navigation.computeInlineBottomBarMetrics
 import com.example.seteasecloudmusic.feature.main.navigation.computeInlineExpandedTabsWidth
 import com.example.seteasecloudmusic.feature.main.navigation.computeInlineMiniPlayerLiftY
+import com.example.seteasecloudmusic.feature.main.navigation.computeSymmetricInlineEdgePadding
 import com.example.seteasecloudmusic.feature.main.navigation.horizontalChromeFrame
 import com.example.seteasecloudmusic.feature.main.navigation.horizontalMiniPlayerFrame
 import com.example.seteasecloudmusic.feature.main.navigation.inlineChromeFrame
@@ -55,6 +56,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -449,7 +451,7 @@ fun AppNavigation(
     val bottomBarBottomMargin = if (useInlineBottomBar) inlineMetrics.bottomMargin else 6.dp
     val mainSearchGap = if (useInlineBottomBar) inlineMetrics.itemGap else 12.dp // 正常态主导航条与右侧搜索按钮的间距
     val miniPlayerNavGap = if (useInlineBottomBar) inlineMetrics.searchLiftGap else 12.dp // 展开态迷你播放条与底部导航栏之间的垂直间距
-    val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val statusBarTopPadding = safeTopBarPadding()
     val searchContentTopPadding = statusBarTopPadding + 86.dp // 顶部安全区与大标题预留偏移
     // 使用 RoundedRectangle 实现 G² 连续圆角，与底栏半高对齐
     val cornerRadius = navBarHeight / 2
@@ -528,8 +530,18 @@ fun AppNavigation(
         )
     }
 
-    // 根层叠容器：自下而上依次为页面内容、迷你播放条、导航栏、播放页与各类浮层
-    val horizontalSafeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
+    // 根层叠容器：页面背景满屏延伸至摄像头挖孔区域，前景内容与悬浮控件各自避让安全区
+    // 单行悬浮底栏取左右安全区最大值叠加内容 20.dp 边距，使摄像头侧与内容边缘对齐、另一侧相对整屏对称
+    val layoutDirection = LocalLayoutDirection.current
+    val horizontalSafePadding = WindowInsets.systemBars
+        .union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Horizontal)
+        .asPaddingValues()
+    val inlineSymmetricEdgePadding = computeSymmetricInlineEdgePadding(
+        safeStart = horizontalSafePadding.calculateStartPadding(layoutDirection),
+        safeEnd = horizontalSafePadding.calculateEndPadding(layoutDirection),
+        contentHorizontalMargin = inlineMetrics.horizontalMargin
+    )
     CompositionLocalProvider(
         LocalGlassBackdrop provides backdrop,
         LocalContentBottomPadding provides (if (useInlineBottomBar) 96.dp else 150.dp), // 页面底部安全留白（单行内联 96.dp / 竖屏双行 150.dp）
@@ -553,7 +565,6 @@ fun AppNavigation(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(horizontalSafeInsets)
                     .testTag("chrome_content")
             ) {
             AppPageContent(
@@ -615,17 +626,20 @@ fun AppNavigation(
                 .align(Alignment.BottomCenter)
                 .zIndex(2f)
                 .drawWithContent { if (!isPlayerOpaque) drawContent() }
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                // 底栏上下边距（底部预留悬浮感并叠加键盘偏移）
-                .padding(top = 16.dp, bottom = bottomBarBottomMargin + animatedImeOffset)
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                 .then(
                     if (useInlineBottomBar) {
-                        Modifier.inlineChromeFrame(inlineMetrics)
+                        Modifier
+                            .padding(horizontal = inlineSymmetricEdgePadding)
+                            .inlineChromeFrame(inlineMetrics, applyHorizontalMargin = false)
                     } else {
-                        Modifier.horizontalChromeFrame(horizontalPadding)
+                        Modifier
+                            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal))
+                            .horizontalChromeFrame(horizontalPadding)
                     }
                 )
+                // 底栏上下边距（底部预留悬浮感并叠加键盘偏移）
+                .padding(top = 16.dp, bottom = bottomBarBottomMargin + animatedImeOffset)
                 .height(navBarHeight).testTag("horizontal_glass_dock")
                 .graphicsLayer {
                     val playerOpenSink = (nowPlayingProgress.value * 1.25f).coerceIn(0f, 1f) // 播放页展开时底栏提前加速淡出
@@ -1067,8 +1081,7 @@ fun AppNavigation(
                     .align(Alignment.BottomCenter)
                     .zIndex(1f)
                     .drawWithContent { if (!isPlayerOpaque) drawContent() }
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                     .padding(bottom = normalMiniPlayerBottom)
                     .offset {
                         val yPx = if (useInlineBottomBar) {
@@ -1080,17 +1093,22 @@ fun AppNavigation(
                     }
                     .then(
                         if (useInlineBottomBar) {
-                            Modifier.inlineMiniPlayerFrame(
-                                metrics = inlineMetrics,
-                                compactProgressProvider = { navigationScroll.compactProgress.value },
-                                searchProgressProvider = { searchProgressState.value }
-                            )
+                            Modifier
+                                .padding(horizontal = inlineSymmetricEdgePadding)
+                                .inlineMiniPlayerFrame(
+                                    metrics = inlineMetrics,
+                                    compactProgressProvider = { navigationScroll.compactProgress.value },
+                                    searchProgressProvider = { searchProgressState.value },
+                                    applyHorizontalMargin = false
+                                )
                         } else {
-                            Modifier.horizontalMiniPlayerFrame(
-                                progressProvider = { miniPlayerChromeMotion.horizontalProgress.value },
-                                horizontalPadding = horizontalPadding,
-                                buttonSize = navBarHeight
-                            )
+                            Modifier
+                                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal))
+                                .horizontalMiniPlayerFrame(
+                                    progressProvider = { miniPlayerChromeMotion.horizontalProgress.value },
+                                    horizontalPadding = horizontalPadding,
+                                    buttonSize = navBarHeight
+                                )
                         }
                     )
                     .height(currentMiniPlayerHeight)
