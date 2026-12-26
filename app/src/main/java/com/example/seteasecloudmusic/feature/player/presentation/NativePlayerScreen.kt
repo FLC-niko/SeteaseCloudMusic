@@ -41,6 +41,16 @@ enum class NativePlayerPage {
     LYRIC
 }
 
+/** 平板/折叠展开横屏有曲目时默认展开歌词，其余模式默认展示专辑主视图。 */
+internal fun resolveDefaultPlayerPage(
+    layoutMode: PlayerLayoutMode,
+    hasTrack: Boolean
+): NativePlayerPage = if (layoutMode == PlayerLayoutMode.TABLET_LANDSCAPE && hasTrack) {
+    NativePlayerPage.LYRIC
+} else {
+    NativePlayerPage.ALBUM
+}
+
 private val ExplicitLyricsRegex = Regex(
     "\\b(shit|fuck|fucking|fucked|motherfucker|bitch|bitches|asshole|dick|pussy|damn|goddamn)\\b",
     RegexOption.IGNORE_CASE
@@ -164,7 +174,9 @@ internal fun NativePlayerContent(
         isExplicitTrack(track, parsedLyrics)
     }
 
-    var currentPage by rememberSaveable { mutableStateOf(NativePlayerPage.ALBUM) }
+    val layoutMode = LocalAdaptiveWindow.current.playerLayoutMode
+    var currentPage by rememberSaveable { mutableStateOf(resolveDefaultPlayerPage(layoutMode, hasTrack)) }
+    var userToggledPage by rememberSaveable { mutableStateOf(false) }
     var showQualitySheet by rememberSaveable { mutableStateOf(false) }
     var showQueueSheet by rememberSaveable { mutableStateOf(false) }
     var showMoreSheet by rememberSaveable { mutableStateOf(false) }
@@ -182,6 +194,7 @@ internal fun NativePlayerContent(
     }
     val toggleLyricsPage = {
         notifyUserActivity()
+        userToggledPage = true
         currentPage = if (currentPage == NativePlayerPage.LYRIC) {
             NativePlayerPage.ALBUM
         } else {
@@ -193,11 +206,14 @@ internal fun NativePlayerContent(
         if (hasTrack && !isLocalTrack) showQualitySheet = true
     }
 
-    LaunchedEffect(hasTrack) {
+    LaunchedEffect(hasTrack, layoutMode) {
         if (!hasTrack) {
             currentPage = NativePlayerPage.ALBUM
+            userToggledPage = false
             lyricsControlsVisible = true
             showMoreSheet = false
+        } else if (!userToggledPage) {
+            currentPage = resolveDefaultPlayerPage(layoutMode, hasTrack = true)
         }
     }
 
@@ -230,8 +246,9 @@ internal fun NativePlayerContent(
         }
     }
 
-    // 歌词页按系统返回键时优先退回专辑封面页；专辑页按返回交由上层关闭播放器
-    BackHandler(enabled = currentPage == NativePlayerPage.LYRIC && !anySheetOpen) {
+    // 竖屏/手机横屏在歌词页按返回优先退回专辑封面页；平板横屏左右并排默认展示歌词，返回直接交由上层关闭播放器
+    BackHandler(enabled = layoutMode != PlayerLayoutMode.TABLET_LANDSCAPE && currentPage == NativePlayerPage.LYRIC && !anySheetOpen) {
+        userToggledPage = true
         currentPage = NativePlayerPage.ALBUM
     }
 
@@ -249,7 +266,6 @@ internal fun NativePlayerContent(
     }
     val isQualityPopupMounted = qualityPopupVisibleState.currentState || qualityPopupVisibleState.targetState
 
-    val layoutMode = LocalAdaptiveWindow.current.playerLayoutMode
     Box(modifier = modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -354,7 +370,10 @@ internal fun NativePlayerContent(
                         onToggleStar = { trackId -> notifyUserActivity(); onToggleStar(trackId) },
                         onToggleMode = { notifyUserActivity(); onToggleMode() },
                         onToggleLyrics = toggleLyricsPage,
-                        onReturnToAlbum = { currentPage = NativePlayerPage.ALBUM },
+                        onReturnToAlbum = {
+                            userToggledPage = true
+                            currentPage = NativePlayerPage.ALBUM
+                        },
                         onAudioQualityClick = openQualitySheet,
                         onQueueClick = { notifyUserActivity(); showQueueSheet = true },
                         onMoreClick = { notifyUserActivity(); showMoreSheet = true },

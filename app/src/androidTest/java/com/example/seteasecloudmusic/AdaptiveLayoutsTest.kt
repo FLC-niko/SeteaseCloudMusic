@@ -212,7 +212,9 @@ class AdaptiveLayoutsTest {
                 capture("$label-native-quality")
                 androidx.test.espresso.Espresso.pressBack()
                 if (needsScroll) compose.onNodeWithContentDescription("歌词").performScrollTo().assertIsDisplayed()
-                compose.onNodeWithContentDescription("歌词").performClick()
+                if (layoutMode != PlayerLayoutMode.TABLET_LANDSCAPE) {
+                    compose.onNodeWithContentDescription("歌词").performClick()
+                }
                 compose.waitForIdle()
                 compose.mainClock.advanceTimeBy(1_000L)
                 compose.waitForIdle()

@@ -1,5 +1,6 @@
 package com.example.seteasecloudmusic.feature.player.presentation
 
+import com.example.seteasecloudmusic.core.ui.adaptive.PlayerLayoutMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -239,5 +240,25 @@ class PlayerLayoutMetricsTest {
         assertEquals(120f, computeExactViewportJumpPx(before, after, preferredIndex = 5, fallbackDelta = 999f), 0.01f)
         // 完全无重叠时才回退估算值
         assertEquals(500f, computeExactViewportJumpPx(mapOf(0 to 0), mapOf(20 to 0), preferredIndex = 20, fallbackDelta = 500f), 0.01f)
+    }
+
+    @Test
+    fun tabletLandscapeDefaultsToLyricsWhenTrackExists() {
+        assertEquals(
+            NativePlayerPage.LYRIC,
+            resolveDefaultPlayerPage(PlayerLayoutMode.TABLET_LANDSCAPE, hasTrack = true)
+        )
+        assertEquals(
+            NativePlayerPage.ALBUM,
+            resolveDefaultPlayerPage(PlayerLayoutMode.TABLET_LANDSCAPE, hasTrack = false)
+        )
+        assertEquals(
+            NativePlayerPage.ALBUM,
+            resolveDefaultPlayerPage(PlayerLayoutMode.PORTRAIT, hasTrack = true)
+        )
+        assertEquals(
+            NativePlayerPage.ALBUM,
+            resolveDefaultPlayerPage(PlayerLayoutMode.PHONE_LANDSCAPE, hasTrack = true)
+        )
     }
 }
