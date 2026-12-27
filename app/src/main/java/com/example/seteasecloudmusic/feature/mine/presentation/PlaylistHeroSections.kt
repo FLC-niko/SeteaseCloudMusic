@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -131,8 +132,9 @@ fun PlaylistHeroAppleMusicSection(
             contentAlignment = Alignment.Center
         ) {
             if (!detail.coverUrl.isNullOrBlank()) {
+                val thumbPx = if (coverWidthFraction >= 0.85f) 720 else 480
                 AsyncImage(
-                    model = detail.coverUrl.toCoverThumbnailUrl(480), // 大封面采样尺寸（px）
+                    model = detail.coverUrl.toCoverThumbnailUrl(thumbPx), // 大封面采样尺寸（px）
                     contentDescription = detail.name,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
@@ -186,9 +188,12 @@ fun PlaylistHeroPosterWallSection(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 4x4 顶格海报拼贴网格
+        // 4x4 顶格海报拼贴网格（非顶格模式添加顶部圆角，与动态海报墙保持统一卡片观感）
+        val posterShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
         Box(
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (topInset > 0.dp) Modifier else Modifier.clip(posterShape))
         ) {
             PosterCoverGrid(
                 covers = wallCovers,
@@ -264,8 +269,6 @@ fun PlaylistHeroDynamicPosterWallSection(
     val maskColor = dominantDarkColor
     // 结合背景亮度判断前景色，避免浅色取色背景上出现低对比度白字
     val effectiveDark = isDark && maskColor.luminance() < 0.7f
-    // 动态海报墙容器默认高度（沉浸顶栏模式 380dp + 状态栏，非全宽模式 300dp）
-    val artworkBoxHeight = artworkHeight ?: if (topInset > 0.dp) 380.dp + topInset else 300.dp
     val artworkShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
     val smoothScrimBrush = remember(maskColor) {
         buildSmoothHeroScrimBrush(maskColor)
@@ -276,7 +279,10 @@ fun PlaylistHeroDynamicPosterWallSection(
         drawContent()
     }
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        // 动态海报墙容器高度：顶格模式沿用 380dp+状态栏；非顶格卡片模式按容器宽度等比 1:1（避免平板下被压扁到 300dp）
+        val artworkBoxHeight = artworkHeight
+            ?: if (topInset > 0.dp) 380.dp + topInset else maxWidth.coerceIn(300.dp, 500.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -350,6 +356,8 @@ fun PlaylistHeroFullCoverSection(
     isDark: Boolean = true,
     showControls: Boolean = true,
     artworkHeight: Dp? = null,
+    useEdgeExtension: Boolean = false,
+    wideArtworkSize: Dp = 440.dp,
     isTransitioning: Boolean = false,
     titleAlphaProvider: () -> Float = { 1f },
     onTitlePositioned: ((LayoutCoordinates) -> Unit)? = null,
@@ -362,14 +370,58 @@ fun PlaylistHeroFullCoverSection(
     val totalCount = detail.trackCount.coerceAtLeast(detail.tracks.size)
     val maskColor = dominantDarkColor
     val effectiveDark = isDark && maskColor.luminance() < 0.7f
-    // 全屏封面默认高度（沉浸顶栏模式 380dp + 状态栏，非全宽模式 300dp）
-    val artworkBoxHeight = artworkHeight ?: if (topInset > 0.dp) 380.dp + topInset else 300.dp
+
+    // 平板竖屏居中限宽外延模式：原图 1:1 居中完整展示，向左、向右、向下无损延展柔和氛围
+    if (useEdgeExtension) {
+        BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+            val metrics = computePortraitWideFullCoverMetrics(
+                containerWidth = maxWidth,
+                artworkSize = wideArtworkSize,
+                bottomExtensionHeight = 172.dp
+            )
+            val totalBackdropHeight = metrics.artworkSize + metrics.bottomSpread
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(totalBackdropHeight)
+                    .align(Alignment.TopCenter)
+            ) {
+                EdgeExtendedArtwork(
+                    coverUrl = effectiveCoverUrl,
+                    metrics = metrics,
+                    backgroundColor = maskColor,
+                    isDark = effectiveDark,
+                    topProtectionInset = topInset,
+                    contentDescription = detail.name
+                )
+            }
+            if (showControls) {
+                PlaylistHeroTitleAndPlayButton(
+                    detail = detail,
+                    totalCount = totalCount,
+                    isDark = effectiveDark,
+                    onPlayAll = onPlayAll,
+                    titleAlphaProvider = titleAlphaProvider,
+                    onTitlePositioned = onTitlePositioned,
+                    onTitleLineCount = onTitleLineCount,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = metrics.artworkSize + 14.dp, bottom = 6.dp)
+                )
+            }
+        }
+        return
+    }
+
     val artworkShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
     val smoothScrimBrush = remember(maskColor) {
         buildSmoothHeroScrimBrush(maskColor)
     }
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        // 全屏封面默认高度（沉浸顶栏模式 380dp + 状态栏，非全宽卡片模式按宽度等比 1:1）
+        val artworkBoxHeight = artworkHeight
+            ?: if (topInset > 0.dp) 380.dp + topInset else maxWidth.coerceIn(300.dp, 500.dp)
         // 顶部全宽封面容器（底部留白 8dp 配合遮罩下延，避免弹性缩放时露出底边接缝）
         Box(
             modifier = Modifier
@@ -447,14 +499,14 @@ fun PlaylistHeroFullCoverSection(
 
 /** 歌单 Hero 标题与全曲播放胶囊按钮。 */
 @Composable
-private fun PlaylistHeroTitleAndPlayButton(
+internal fun PlaylistHeroTitleAndPlayButton(
     detail: PlaylistDetail,
     totalCount: Int,
     isDark: Boolean,
     onPlayAll: () -> Unit,
-    titleAlphaProvider: () -> Float,
-    onTitlePositioned: ((LayoutCoordinates) -> Unit)?,
-    onTitleLineCount: ((Int) -> Unit)?,
+    titleAlphaProvider: () -> Float = { 1f },
+    onTitlePositioned: ((LayoutCoordinates) -> Unit)? = null,
+    onTitleLineCount: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -559,7 +611,7 @@ private fun TopProtectionScrim(topInset: Dp) {
 }
 
 @Composable
-private fun CoverPlaceholderBox() {
+internal fun CoverPlaceholderBox() {
     Box(
         modifier = Modifier
             .fillMaxSize()

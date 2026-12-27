@@ -75,6 +75,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -388,12 +390,15 @@ fun PlaylistDetailScreen(
     val deviceCorners = rememberDeviceCornerRadius()
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        // 宽屏双栏分屏布局断点（宽度 >= 660dp 且高度 >= 480dp，与 showDetailAlongside 一致）
-        val split = !embedded && maxWidth >= 660.dp && maxHeight >= 480.dp
+        val screenMaxWidth = maxWidth
+        val screenMaxHeight = maxHeight
+        // 宽屏双栏分屏布局断点（横屏/方屏大尺寸：宽 >= 660dp、高 >= 480dp 且宽 >= 高，与 showDetailAlongside 一致）
+        // 平板竖屏统一走 CompactPlaylistDetailScreen 居中限宽单栏布局
+        val split = !embedded && screenMaxWidth >= 660.dp && screenMaxHeight >= 480.dp && screenMaxWidth >= screenMaxHeight
         val expandedDark = isDark
         val paneDark = isDark
         val isCardMode = !embedded && !split
-        val fullWidthPx = with(density) { maxWidth.toPx() }
+        val fullWidthPx = with(density) { screenMaxWidth.toPx() }
         // 预测性返回位移判定阈值（px）
         val isPredictiveGestureActive = predictiveTranslationX.value > 0.5f
 
@@ -468,8 +473,13 @@ fun PlaylistDetailScreen(
             if (embedded || split) {
                 val statusBarHeight = safeTopBarPadding()
                 val songsTopInset = if (split) statusBarHeight else 0.dp
+                val isSplitFullCover = split && currentStyle == PlaylistDetailStyle.FULL_COVER
                 val solidBackgroundColorState = rememberUpdatedState(solidBackgroundColor)
                 val songsTopBackdrop = rememberLayerBackdrop {
+                    drawRect(solidBackgroundColorState.value)
+                    drawContent()
+                }
+                val splitFullCoverBackdrop = rememberLayerBackdrop {
                     drawRect(solidBackgroundColorState.value)
                     drawContent()
                 }
@@ -553,7 +563,7 @@ fun PlaylistDetailScreen(
                                 LazyColumn(
                                     Modifier
                                         .fillMaxSize()
-                                        .layerBackdrop(songsTopBackdrop)
+                                        .then(if (!isSplitFullCover) Modifier.layerBackdrop(songsTopBackdrop) else Modifier)
                                         .playlistReorderGesture(state = dragReorderState, enabled = isEditMode && canReorder),
                                     state = listState,
                                     contentPadding = PaddingValues(
@@ -650,7 +660,7 @@ fun PlaylistDetailScreen(
                                     }
                                 }
                             }
-                            if (split && !isEditMode) {
+                            if (split && !isEditMode && !isSplitFullCover) {
                                 ProgressiveTopBlur(
                                     backdrop = songsTopBackdrop,
                                     totalHeight = songsTopInset + 32.dp,
@@ -685,6 +695,136 @@ fun PlaylistDetailScreen(
                         }
                     }
                 }
+                if (split && isSplitFullCover) {
+                    val splitPrimaryFraction = 0.44f // 双栏分屏主栏（封面区）宽度占比
+                    val splitPaneGap = 24.dp
+                    val primaryScrollState = rememberScrollState()
+                    val primaryBlurAlpha by remember(primaryScrollState, density) {
+                        val fadeDistancePx = with(density) { 40.dp.toPx().coerceAtLeast(1f) }
+                        derivedStateOf {
+                            (primaryScrollState.value / fadeDistancePx).coerceIn(0f, 1f)
+                        }
+                    }
+                    val fullCoverMetrics = computeSplitFullCoverMetrics(
+                        containerWidth = screenMaxWidth,
+                        containerHeight = screenMaxHeight,
+                        bottomInset = bottom,
+                        primaryFraction = splitPrimaryFraction,
+                        paneGap = splitPaneGap
+                    )
+                    val effectiveFullCoverUrl = remember(currentDetail.coverUrl, currentDetail.tracks) {
+                        currentDetail.coverUrl?.takeIf { it.isNotBlank() }
+                            ?: currentDetail.tracks.firstOrNull { !it.coverUrl.isNullOrBlank() }?.coverUrl
+                    }
+                    val leftPaneWidth = ((screenMaxWidth - splitPaneGap) * splitPrimaryFraction).coerceAtLeast(240.dp)
+                    val rightPaneWidth = (screenMaxWidth - leftPaneWidth - splitPaneGap).coerceAtLeast(0.dp)
+
+                    Box(Modifier.fillMaxSize()) {
+                        // 底层整页画布（左上角完整原图 + 向右/向下柔和色彩外延，跨分栏无缝漫延到曲目列表背后）
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .layerBackdrop(splitFullCoverBackdrop)
+                        ) {
+                            EdgeExtendedArtwork(
+                                coverUrl = effectiveFullCoverUrl,
+                                metrics = fullCoverMetrics,
+                                backgroundColor = heroMaskColor,
+                                isDark = expandedDark,
+                                topProtectionInset = statusBarHeight,
+                                contentDescription = currentDetail.name,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        translationY = -primaryScrollState.value.toFloat()
+                                    }
+                            )
+
+                            AdaptiveTwoPane(
+                                Modifier
+                                    .fillMaxSize()
+                                    .horizontalCutoutSafePadding()
+                                    .testTag("expanded_playlist_panes"),
+                                primaryFraction = splitPrimaryFraction,
+                                gap = splitPaneGap,
+                                primary = {
+                                    Column(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(primaryScrollState)
+                                            .padding(bottom = bottom + 16.dp),
+                                        horizontalAlignment = Alignment.Start
+                                    ) {
+                                        Spacer(Modifier.height(fullCoverMetrics.artworkSize + 14.dp))
+                                        Box(
+                                            Modifier
+                                                .width(fullCoverMetrics.artworkSize)
+                                                .padding(horizontal = 16.dp)
+                                                .testTag("playlist_hero")
+                                                .semantics { stateDescription = currentStyle.title }
+                                        ) {
+                                            PlaylistHeroTitleAndPlayButton(
+                                                detail = currentDetail,
+                                                totalCount = currentDetail.trackCount.coerceAtLeast(currentDetail.tracks.size),
+                                                isDark = expandedDark && heroMaskColor.luminance() < 0.7f,
+                                                onPlayAll = onPlayAll,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
+                                },
+                                secondary = songs
+                            )
+                        }
+
+                        // 左栏顶栏渐进模糊与悬浮玻璃返回/更多按钮（直接折射背后真实原图）
+                        Box(
+                            Modifier
+                                .width(leftPaneWidth)
+                                .horizontalCutoutSafePadding()
+                                .align(Alignment.TopStart)
+                        ) {
+                            ProgressiveTopBlur(
+                                backdrop = splitFullCoverBackdrop,
+                                totalHeight = statusBarHeight + 82.dp,
+                                statusBarHeight = statusBarHeight,
+                                modifier = Modifier.align(Alignment.TopCenter),
+                                alphaProvider = { primaryBlurAlpha },
+                                deepBlurRadius = 22.dp,
+                                mediumBlurRadius = 11.dp,
+                                shallowBlurRadius = 4.dp
+                            )
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = statusBarHeight)
+                                    .align(Alignment.TopCenter)
+                            ) {
+                                ExpandedPlaylistToolbar(expandedDark, splitFullCoverBackdrop, onClose) { showMoreSheet = true }
+                            }
+                        }
+
+                        // 右栏顶栏渐进模糊（未进入编辑态时对漫延背景与滚动歌曲列表统一模糊）
+                        if (!isEditMode && rightPaneWidth > 0.dp) {
+                            Box(
+                                Modifier
+                                    .width(rightPaneWidth)
+                                    .align(Alignment.TopEnd)
+                            ) {
+                                ProgressiveTopBlur(
+                                    backdrop = splitFullCoverBackdrop,
+                                    totalHeight = songsTopInset + 32.dp,
+                                    statusBarHeight = songsTopInset,
+                                    modifier = Modifier.align(Alignment.TopCenter),
+                                    alphaProvider = { songsTopBlurAlpha },
+                                    deepBlurRadius = 20.dp,
+                                    mediumBlurRadius = 10.dp,
+                                    shallowBlurRadius = 4.dp
+                                )
+                            }
+                        }
+                    }
+                } else {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -692,9 +832,22 @@ fun PlaylistDetailScreen(
                         .then(if (embedded) Modifier.statusBarsPadding() else Modifier)
                 ) {
                     if (split) {
+                        val splitPrimaryFraction = 0.44f // 双栏分屏主栏（封面区）宽度占比
+                        val splitPaneGap = 24.dp
+                        val leftPaneWidth = ((screenMaxWidth - splitPaneGap) * splitPrimaryFraction).coerceAtLeast(240.dp)
+                        val leftInnerWidth = (leftPaneWidth - 40.dp).coerceIn(220.dp, 560.dp)
+                        val maxSplitHeroHeight = (screenMaxHeight - statusBarHeight - 68.dp - bottom - 150.dp).coerceAtLeast(320.dp)
+                        val splitHeroBoxMaxWidth = if (currentStyle == PlaylistDetailStyle.POSTER_WALL) {
+                            minOf(560.dp, maxSplitHeroHeight)
+                        } else {
+                            560.dp
+                        }
+                        val splitDynamicArtworkHeight = minOf(leftInnerWidth, maxSplitHeroHeight)
+
                         AdaptiveTwoPane(
                             Modifier.fillMaxSize().testTag("expanded_playlist_panes"),
-                            primaryFraction = 0.44f, // 双栏分屏主栏（封面区）宽度占比
+                            primaryFraction = splitPrimaryFraction,
+                            gap = splitPaneGap,
                             primary = {
                                 val primaryScrollState = rememberScrollState()
                                 val primaryBgState = rememberUpdatedState(solidBackgroundColor)
@@ -722,10 +875,19 @@ fun PlaylistDetailScreen(
                                             ),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Box(Modifier.widthIn(max = 560.dp).fillMaxWidth()) { // 分屏左栏封面区最大宽度上限
+                                        Box(Modifier.widthIn(max = splitHeroBoxMaxWidth).fillMaxWidth()) { // 分屏左栏封面区最大宽度上限
                                             RenderPlaylistHero(
-                                                currentStyle, currentDetail, heroMaskColor,
-                                                onPlayAll, isDark = expandedDark, expanded = true
+                                                style = currentStyle,
+                                                detail = currentDetail,
+                                                dominantDarkColor = heroMaskColor,
+                                                onPlayAll = onPlayAll,
+                                                isDark = expandedDark,
+                                                expanded = true,
+                                                artworkHeight = if (currentStyle == PlaylistDetailStyle.DYNAMIC_POSTER_WALL) {
+                                                    splitDynamicArtworkHeight
+                                                } else {
+                                                    null
+                                                }
                                             )
                                         }
                                     }
@@ -755,6 +917,7 @@ fun PlaylistDetailScreen(
                     } else {
                         songs()
                     }
+                }
                 }
             } else {
                 CompactPlaylistDetailScreen(

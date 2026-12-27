@@ -130,11 +130,29 @@ internal fun CompactPlaylistDetailScreen(
     val context = LocalContext.current
     val density = LocalDensity.current
 
-    val isEdgeToEdgeHero = currentStyle == PlaylistDetailStyle.POSTER_WALL ||
-        currentStyle == PlaylistDetailStyle.DYNAMIC_POSTER_WALL ||
+    // 页面纯色背景底座（通过 BoxWithConstraints 区分手机竖屏与平板竖屏居中限宽单栏）
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(pageBaseColor)
+    ) {
+    // 平板竖屏及宽屏单栏（>= 600dp）：保留左右留白居中限宽，防止封面与列表过胖
+    // 列表容器最大 560dp（含左右各 16dp 内边距，视觉内容宽 528dp）；海报墙与全屏封面均与列表视觉宽度齐平，
+    // 大封面墙则维持 0.68 比例（约 359dp）以保持显著大小层级。
+    val isWideSingleColumn = maxWidth >= 600.dp
+    val wideContentMaxWidth = minOf(560.dp, (maxWidth - 48.dp).coerceAtLeast(360.dp))
+    val wideHeroArtworkWidth = (wideContentMaxWidth - 32.dp).coerceAtLeast(328.dp)
+
+    val isEdgeToEdgeHero = if (isWideSingleColumn) {
         currentStyle == PlaylistDetailStyle.FULL_COVER
-    var heroTitleOffsetFromTopPx by remember(detail.id, currentStyle) { mutableFloatStateOf(0f) }
-    var heroTitleLineCount by remember(detail.id, currentStyle) { mutableIntStateOf(1) }
+    } else {
+        currentStyle == PlaylistDetailStyle.POSTER_WALL ||
+            currentStyle == PlaylistDetailStyle.DYNAMIC_POSTER_WALL ||
+            currentStyle == PlaylistDetailStyle.FULL_COVER
+    }
+    val useItemHorizontalPadding = isEdgeToEdgeHero || isWideSingleColumn
+    var heroTitleOffsetFromTopPx by remember(detail.id, currentStyle, isWideSingleColumn) { mutableFloatStateOf(0f) }
+    var heroTitleLineCount by remember(detail.id, currentStyle, isWideSingleColumn) { mutableIntStateOf(1) }
     val contentTopPaddingPx = remember(density, isEdgeToEdgeHero, statusBarHeight) {
         with(density) { (if (isEdgeToEdgeHero) 0.dp else statusBarHeight + 12.dp).toPx() }
     }
@@ -187,12 +205,6 @@ internal fun CompactPlaylistDetailScreen(
         }
     }
 
-    // 页面纯色背景底座
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(pageBaseColor)
-    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -208,41 +220,63 @@ internal fun CompactPlaylistDetailScreen(
                 contentPadding = PaddingValues(
                     top = if (isEdgeToEdgeHero) 0.dp else statusBarHeight + 12.dp,
                     bottom = constantBottomPadding,
-                    start = if (isEdgeToEdgeHero) 0.dp else 16.dp,
-                    end = if (isEdgeToEdgeHero) 0.dp else 16.dp
+                    start = if (useItemHorizontalPadding) 0.dp else 16.dp,
+                    end = if (useItemHorizontalPadding) 0.dp else 16.dp
                 )
             ) {
             // 1. 顶部封面与标题区（切换编辑模式时保持原列表滚动位置）
             item(key = "playlist_hero") {
-                RenderPlaylistHero(
-                    style = currentStyle,
-                    detail = detail,
-                    dominantDarkColor = dominantDarkColor,
-                    onPlayAll = onPlayAll,
-                    topInset = if (isEdgeToEdgeHero) statusBarHeight else 0.dp,
-                    isDark = isDark,
-                    isHeroAnimating = isHeroInViewport && !isTransitioning,
-                    isTransitioning = isTransitioning,
-                    titleAlphaProvider = {
-                        val currentY = heroTitleCenterY
-                        val startY = dockCenterY + morphBandPx
-                        if (currentY > startY) {
-                            1f
-                        } else if (heroTitleLineCount <= 1) {
-                            0f
+                val heroContent: @Composable () -> Unit = {
+                    RenderPlaylistHero(
+                        style = currentStyle,
+                        detail = detail,
+                        dominantDarkColor = dominantDarkColor,
+                        onPlayAll = onPlayAll,
+                        topInset = if (isEdgeToEdgeHero) statusBarHeight else 0.dp,
+                        isDark = isDark,
+                        artworkHeight = if (isWideSingleColumn && currentStyle == PlaylistDetailStyle.DYNAMIC_POSTER_WALL) {
+                            wideHeroArtworkWidth
                         } else {
-                            // 多行标题在前 25% 过渡带内淡出，交由单行吸顶标题接管
-                            val p = ((startY - currentY) / morphBandPx).coerceIn(0f, 1f)
-                            (1f - p / 0.25f).coerceIn(0f, 1f)
+                            null
+                        },
+                        useEdgeExtension = isWideSingleColumn && currentStyle == PlaylistDetailStyle.FULL_COVER,
+                        wideArtworkSize = wideHeroArtworkWidth,
+                        appleMusicCoverWidthFraction = if (isWideSingleColumn) 1f else null,
+                        isHeroAnimating = isHeroInViewport && !isTransitioning,
+                        isTransitioning = isTransitioning,
+                        titleAlphaProvider = {
+                            val currentY = heroTitleCenterY
+                            val startY = dockCenterY + morphBandPx
+                            if (currentY > startY) {
+                                1f
+                            } else if (heroTitleLineCount <= 1) {
+                                0f
+                            } else {
+                                // 多行标题在前 25% 过渡带内淡出，交由单行吸顶标题接管
+                                val p = ((startY - currentY) / morphBandPx).coerceIn(0f, 1f)
+                                (1f - p / 0.25f).coerceIn(0f, 1f)
+                            }
+                        },
+                        onHeroTitleMetricsChanged = { centerOffsetPx ->
+                            heroTitleOffsetFromTopPx = centerOffsetPx
+                        },
+                        onTitleLineCount = { count ->
+                            heroTitleLineCount = count
                         }
-                    },
-                    onHeroTitleMetricsChanged = { centerOffsetPx ->
-                        heroTitleOffsetFromTopPx = centerOffsetPx
-                    },
-                    onTitleLineCount = { count ->
-                        heroTitleLineCount = count
+                    )
+                }
+                if (isWideSingleColumn && currentStyle != PlaylistDetailStyle.FULL_COVER) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(Modifier.widthIn(max = wideHeroArtworkWidth).fillMaxWidth()) {
+                            heroContent()
+                        }
                     }
-                )
+                } else {
+                    heroContent()
+                }
                 Spacer(modifier = Modifier.height(20.dp))
             }
 
@@ -276,8 +310,9 @@ internal fun CompactPlaylistDetailScreen(
                         label = "compactDragBg"
                     )
 
-                    Column(
+                    Box(
                         modifier = Modifier
+                            .fillMaxWidth()
                             .zIndex(if (isElevated) 10f else 0f)
                             .graphicsLayer {
                                 translationY = dragReorderState.translationYFor(track.id)
@@ -287,11 +322,17 @@ internal fun CompactPlaylistDetailScreen(
                                     dampingRatio = Spring.DampingRatioNoBouncy,
                                     stiffness = Spring.StiffnessMediumLow
                                 )
-                            )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                    Column(
+                        modifier = Modifier
+                            .then(if (isWideSingleColumn) Modifier.widthIn(max = wideContentMaxWidth) else Modifier)
+                            .fillMaxWidth()
                     ) {
                         Box(
                             modifier = Modifier
-                                .then(if (isEdgeToEdgeHero) Modifier.padding(horizontal = 16.dp) else Modifier)
+                                .then(if (useItemHorizontalPadding) Modifier.padding(horizontal = 16.dp) else Modifier)
                                 .background(
                                     color = if (isDark) Color.White.copy(alpha = highlightAlpha) else Color.Black.copy(alpha = highlightAlpha * 0.5f),
                                     shape = RoundedCornerShape(12.dp)
@@ -317,14 +358,15 @@ internal fun CompactPlaylistDetailScreen(
                                 color = if (isDark) Color(0x14FFFFFF) else Color.Black.copy(alpha = 0.08f),
                                 modifier = Modifier.padding(
                                     start = if (isAlbum) {
-                                        if (isEdgeToEdgeHero) 54.dp else 38.dp
+                                        if (useItemHorizontalPadding) 54.dp else 38.dp
                                     } else {
-                                        if (isEdgeToEdgeHero) 108.dp else 92.dp
+                                        if (useItemHorizontalPadding) 108.dp else 92.dp
                                     },
-                                    end = if (isEdgeToEdgeHero) 20.dp else 4.dp
+                                    end = if (useItemHorizontalPadding) 20.dp else 4.dp
                                 )
                             )
                         }
+                    }
                     }
                 }
             }
@@ -547,8 +589,13 @@ internal fun CompactPlaylistDetailScreen(
                     }
                 }
 
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
                 Row(
                     modifier = Modifier
+                        .then(if (isWideSingleColumn) Modifier.widthIn(max = wideContentMaxWidth) else Modifier)
                         .fillMaxWidth()
                         .height(44.dp)
                         .padding(horizontal = 16.dp),
@@ -589,6 +636,7 @@ internal fun CompactPlaylistDetailScreen(
                             .clickable(onClick = onExitEditMode)
                             .padding(vertical = 6.dp, horizontal = 8.dp)
                     )
+                }
                 }
 
                 HorizontalDivider(
@@ -634,6 +682,9 @@ internal fun RenderPlaylistHero(
     expanded: Boolean = false,
     mediaOnly: Boolean = false,
     artworkHeight: androidx.compose.ui.unit.Dp? = null,
+    useEdgeExtension: Boolean = false,
+    wideArtworkSize: androidx.compose.ui.unit.Dp = 440.dp,
+    appleMusicCoverWidthFraction: Float? = null,
     isHeroAnimating: Boolean = true,
     isTransitioning: Boolean = false,
     titleAlphaProvider: () -> Float = { 1f },
@@ -680,7 +731,7 @@ internal fun RenderPlaylistHero(
                     detail = detail,
                     isDark = isDark,
                     onPlayAll = onPlayAll,
-                    coverWidthFraction = if (expanded) 0.88f else 0.68f, // 分屏左栏与紧凑单栏的大封面宽度占比
+                    coverWidthFraction = appleMusicCoverWidthFraction ?: if (expanded) 0.88f else 0.68f, // 分屏左栏、平板竖屏与紧凑单栏的大封面宽度占比
                     showControls = !mediaOnly,
                     titleAlphaProvider = titleAlphaProvider,
                     onTitlePositioned = onTitlePositioned,
@@ -725,6 +776,8 @@ internal fun RenderPlaylistHero(
                     topInset = topInset,
                     showControls = !mediaOnly,
                     artworkHeight = artworkHeight,
+                    useEdgeExtension = useEdgeExtension,
+                    wideArtworkSize = wideArtworkSize,
                     isTransitioning = isTransitioning,
                     titleAlphaProvider = titleAlphaProvider,
                     onTitlePositioned = onTitlePositioned,

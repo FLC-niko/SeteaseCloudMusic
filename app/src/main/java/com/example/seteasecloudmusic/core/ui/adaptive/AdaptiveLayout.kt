@@ -66,9 +66,9 @@ data class AdaptiveWindowInfo(
     /** 侧边导航栏宽度：宽屏（>= 600.dp）为 84.dp，紧凑横屏为 72.dp。 */
     val sideControlWidth get() = if (isRegularWidth) 84.dp else 72.dp
 
-    /** 详情页双栏展示条件：内容区 >= 660.dp x 480.dp（覆盖平板与中/大折叠展开态，排除矮手机横屏）。 */
+    /** 详情页双栏展示条件：横屏或方屏大尺寸内容区（width >= height 且 >= 660.dp x 480.dp）；平板竖屏改走居中限宽单栏。 */
     fun showDetailAlongside(hasSelection: Boolean, contentWidth: Dp, contentHeight: Dp): Boolean =
-        hasSelection && contentWidth >= 660.dp && contentHeight >= 480.dp
+        hasSelection && contentWidth >= 660.dp && contentHeight >= 480.dp && contentWidth >= contentHeight
 }
 
 /** 全局自适应窗口信息 CompositionLocal。 */

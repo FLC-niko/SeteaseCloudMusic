@@ -111,12 +111,19 @@ class AdaptiveWindowPolicyTest {
     }
 
     @Test fun detailsUseTwoPanesOnlyForTabletAndUnfoldedContentSizes() {
-        val window = AdaptiveWindowInfo(851.dp, 883.dp)
-        assertFalse(window.showDetailAlongside(false, 851.dp, 883.dp))
-        assertTrue(window.showDetailAlongside(true, 851.dp, 883.dp))
+        val window = AdaptiveWindowInfo(1280.dp, 800.dp)
+        assertFalse(window.showDetailAlongside(false, 1280.dp, 800.dp))
+        // 平板横屏、方屏与折叠展开横屏走双栏
+        assertTrue(window.showDetailAlongside(true, 1280.dp, 800.dp))
+        assertTrue(window.showDetailAlongside(true, 1024.dp, 768.dp))
+        assertTrue(window.showDetailAlongside(true, 883.dp, 851.dp))
+        assertTrue(window.showDetailAlongside(true, 800.dp, 800.dp))
         // 中折叠展开横屏扣完侧栏（约 676x560.dp）支持双栏
         assertTrue(window.showDetailAlongside(true, 676.dp, 560.dp))
-        // 窄屏或矮手机横屏保持单栏不挤压
+        // 平板竖屏、大折叠竖屏、窄屏与矮手机横屏保持单栏不挤压
+        assertFalse(window.showDetailAlongside(true, 800.dp, 1280.dp))
+        assertFalse(window.showDetailAlongside(true, 768.dp, 1024.dp))
+        assertFalse(window.showDetailAlongside(true, 851.dp, 883.dp))
         assertFalse(window.showDetailAlongside(true, 640.dp, 883.dp))
         assertFalse(window.showDetailAlongside(true, 850.dp, 420.dp))
         assertFalse(window.showDetailAlongside(true, 851.dp, 280.dp))
