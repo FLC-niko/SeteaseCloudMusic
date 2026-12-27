@@ -25,17 +25,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,11 +72,14 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -202,10 +211,19 @@ fun MineScreen(
         }
     }
 
-    val collapseFractionState = rememberAppleMusicCollapseFraction(
+    val density = LocalDensity.current
+    val leftPaneScrollState = rememberScrollState()
+    val rightCollapseFractionState = rememberAppleMusicCollapseFraction(
         lazyListState = lazyListState,
         collapseThresholdDp = AppleMusicTopBarDefaults.CollapseThreshold
     )
+    val collapseFractionState = remember(rightCollapseFractionState, leftPaneScrollState, density) {
+        val thresholdPx = with(density) { AppleMusicTopBarDefaults.CollapseThreshold.toPx().coerceAtLeast(1f) }
+        derivedStateOf {
+            val leftFraction = (leftPaneScrollState.value.toFloat() / thresholdPx).coerceIn(0f, 1f)
+            maxOf(rightCollapseFractionState.value, leftFraction)
+        }
+    }
 
     // 不要在 AppNavigation 的全局 layerBackdrop 中再次采样同一个 Backdrop。
     // “我的”页面只采集自己的静态氛围背景，玻璃卡片从这张局部纹理取景，
@@ -227,6 +245,16 @@ fun MineScreen(
     // 代价高于系统拉伸。
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     val window = LocalAdaptiveWindow.current
+    val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val twoPaneTopInset = statusBarHeight + 8.dp + AppleMusicTopBarDefaults.HeaderSpacerHeight + 14.dp
+    // 底部安全留白：精确避让单行悬浮底栏（48dp + 10dp 底距 + 系统导航栏 + 阴影余量），避免大卡片被底栏遮挡
+    val twoPaneBottomClearance = maxOf(bottomContentPadding, navBottomInset + 76.dp)
+    val mineMetrics = computeMineLayoutMetrics(
+        contentWidth = maxWidth,
+        contentHeight = maxHeight,
+        topInset = twoPaneTopInset,
+        bottomInset = twoPaneBottomClearance
+    )
     val split = window.showDetailAlongside(uiState.activePlaylistDetail != null, maxWidth, maxHeight)
     val libraryContent: @Composable () -> Unit = {
     val session = uiState.authSession
@@ -259,15 +287,22 @@ fun MineScreen(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                MineLoggedOutView(
-                    backdrop = mineBackdrop,
-                    onLoginClick = onLoginClick
-                )
+                Box(modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
+                    MineLoggedOutView(
+                        backdrop = mineBackdrop,
+                        onLoginClick = onLoginClick
+                    )
+                }
             }
         } else {
-            // 吸顶触发索引：0=顶栏占位, 1=用户卡片, 2=红心歌单卡片, 3=分类标签栏（到达索引 3 及以上时切换实色背景避免内容透底）
-            val isTabsPinned by remember {
-                derivedStateOf { lazyListState.firstVisibleItemIndex >= 3 }
+            val tabsStickyIndex = when (mineMetrics.mode) {
+                MineLayoutMode.TABLET_LANDSCAPE,
+                MineLayoutMode.PHONE_LANDSCAPE -> 1
+                MineLayoutMode.TABLET_PORTRAIT -> 2
+                MineLayoutMode.COMPACT_PORTRAIT -> 3
+            }
+            val isTabsPinned by remember(tabsStickyIndex, lazyListState) {
+                derivedStateOf { lazyListState.firstVisibleItemIndex >= tabsStickyIndex }
             }
             val tabsBackgroundColor by animateColorAsState(
                 targetValue = if (isTabsPinned) MinePageBase else Color.Transparent,
@@ -275,228 +310,288 @@ fun MineScreen(
                 label = "tabsBg"
             )
 
-            AppPullToRefresh(
-                isRefreshing = uiState.isRefreshing,
-                onRefresh = onRefresh,
-                modifier = Modifier.fillMaxSize().horizontalCutoutSafePadding(),
-                contentPadding = PaddingValues(top = statusBarHeight + 56.dp)
-            ) {
-            LazyColumn(
-                state = lazyListState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    top = statusBarHeight + 8.dp,
-                    bottom = bottomContentPadding
-                )
-            ) {
-                item(key = "large_page_title") {
-                    Spacer(
+            val contentFrameModifier = Modifier
+                .fillMaxSize()
+                .horizontalCutoutSafePadding()
+            val wrapWithFrame: @Composable (@Composable () -> Unit) -> Unit = { inner ->
+                if (mineMetrics.contentMaxWidth != Dp.Unspecified) {
+                    AdaptiveContent(
+                        modifier = contentFrameModifier,
+                        maxWidth = mineMetrics.contentMaxWidth
+                    ) { inner() }
+                } else {
+                    Box(modifier = contentFrameModifier) { inner() }
+                }
+            }
+
+            wrapWithFrame {
+                if (mineMetrics.isTwoPane) {
+                    // 将玻璃阴影扩散留白放入左右滚动容器内部（外侧 16dp + 中缝各半），
+                    // 视觉外边距仍精确保持 20dp、中缝保持 paneGap，彻底避免 verticalScroll / LazyColumn 裁切阴影边。
+                    val outerShadowPad = 16.dp
+                    val outerRowPad = (mineMetrics.horizontalMargin - outerShadowPad).coerceAtLeast(0.dp)
+                    val innerShadowPad = (mineMetrics.paneGap / 2).coerceAtLeast(10.dp)
+                    val extraRowGap = (mineMetrics.paneGap - innerShadowPad * 2).coerceAtLeast(0.dp)
+
+                    Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(AppleMusicTopBarDefaults.HeaderSpacerHeight)
-                    )
-                }
-
-            item(key = "user_header") {
-                Box(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
-                    UserProfileCenterpiece(
-                        backdrop = mineBackdrop,
-                        nickname = session.nickname ?: "云音乐用户",
-                        userId = session.userId,
-                        avatarUrl = session.avatarUrl,
-                        createdCount = uiState.createdPlaylists.size,
-                        favoritedCount = uiState.favoritedPlaylists.size,
-                        likedCount = uiState.likedPlaylist?.trackCount ?: 0,
-                        localCount = uiState.localSongs.size,
-                        onRefresh = onRefresh,
-                        onAccountClick = onLoginClick,
-                        isLoading = uiState.isLoading
-                    )
-                }
-            }
-
-            item(key = "liked_hero") {
-                Box(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp)) {
-                    LikedSongsHeroCard(
-                        backdrop = mineBackdrop,
-                        playlist = uiState.likedPlaylist,
-                        onClick = { uiState.likedPlaylist?.let(handlePlaylistClick) }
-                    )
-                }
-            }
-
-            // 使用 LazyColumn 原生 stickyHeader，与列表同帧布局以避免吸顶抖动
-            stickyHeader(key = "playlist_tabs") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(tabsBackgroundColor)
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
-                ) {
-                    MinePlaylistTabs(
-                        backdrop = mineBackdrop,
-                        selectedTab = uiState.selectedTab,
-                        createdCount = uiState.createdPlaylists.size,
-                        favoritedCount = uiState.favoritedPlaylists.size,
-                        localCount = uiState.localSongs.size,
-                        onTabSelected = onTabSelected
-                    )
-                }
-            }
-
-            when (uiState.selectedTab) {
-                MinePlaylistTab.CREATED -> {
-                    if (uiState.createdPlaylists.isEmpty() && !uiState.isLoading) {
-                        if (!uiState.errorMessage.isNullOrBlank()) {
-                            item(key = "error_created") {
-                                Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-                                    MineErrorNotice(
-                                        message = uiState.errorMessage,
-                                        onRetry = onRefresh
-                                    )
+                            .fillMaxSize()
+                            .padding(horizontal = outerRowPad)
+                            .testTag(
+                                if (mineMetrics.mode == MineLayoutMode.TABLET_LANDSCAPE) {
+                                    "mine_tablet_landscape_panes"
+                                } else {
+                                    "mine_phone_landscape_panes"
                                 }
-                            }
-                        } else {
-                            item(key = "empty_created") {
-                                Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-                                    EmptyPlaylistNotice("暂无自建歌单")
-                                }
-                            }
-                        }
-                    } else {
-                        item(key = "created_header") {
-                            SmallTitle(
-                                text = "自建歌单 (${uiState.createdPlaylists.size})",
-                                insideMargin = PaddingValues(horizontal = 24.dp, vertical = 8.dp)
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(extraRowGap)
+                    ) {
+                        val leftPaneModifier = Modifier
+                            .width(mineMetrics.leftPaneWidth + outerShadowPad + innerShadowPad)
+                            .fillMaxHeight()
+                            .then(
+                                if (mineMetrics.useLargeHeroCards) Modifier
+                                else Modifier.verticalScroll(leftPaneScrollState)
                             )
-                        }
-                        item(key = "created_playlists_card") {
-                            Card(
-                                colors = CardDefaults.defaultColors(color = AppTheme.colors.surface),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                            ) {
-                                uiState.createdPlaylists.forEachIndexed { index, playlist ->
-                                    PlaylistRowItem(playlist = playlist, onClick = { handlePlaylistClick(playlist) })
-                                    if (index < uiState.createdPlaylists.lastIndex) {
-                                        HorizontalDivider(
-                                            color = MineDividerColor,
-                                            thickness = 0.5.dp,
-                                            modifier = Modifier.padding(start = 86.dp, end = 16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                MinePlaylistTab.FAVORITED -> {
-                    if (uiState.favoritedPlaylists.isEmpty() && !uiState.isLoading) {
-                        if (!uiState.errorMessage.isNullOrBlank()) {
-                            item(key = "error_favorited") {
-                                Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-                                    MineErrorNotice(
-                                        message = uiState.errorMessage,
-                                        onRetry = onRefresh
-                                    )
-                                }
-                            }
-                        } else {
-                            item(key = "empty_favorited") {
-                                Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-                                    EmptyPlaylistNotice("暂无收藏歌单")
-                                }
-                            }
-                        }
-                    } else {
-                        item(key = "favorited_header") {
-                            SmallTitle(
-                                text = "收藏歌单 (${uiState.favoritedPlaylists.size})",
-                                insideMargin = PaddingValues(horizontal = 24.dp, vertical = 8.dp)
+                            .padding(
+                                start = outerShadowPad,
+                                end = innerShadowPad,
+                                top = if (mineMetrics.compactCards) {
+                                    statusBarHeight + 8.dp + AppleMusicTopBarDefaults.HeaderSpacerHeight + 8.dp
+                                } else {
+                                    twoPaneTopInset
+                                },
+                                bottom = twoPaneBottomClearance
                             )
-                        }
-                        item(key = "favorited_playlists_card") {
-                            Card(
-                                colors = CardDefaults.defaultColors(color = AppTheme.colors.surface),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                            ) {
-                                uiState.favoritedPlaylists.forEachIndexed { index, playlist ->
-                                    PlaylistRowItem(playlist = playlist, onClick = { handlePlaylistClick(playlist) })
-                                    if (index < uiState.favoritedPlaylists.lastIndex) {
-                                        HorizontalDivider(
-                                            color = MineDividerColor,
-                                            thickness = 0.5.dp,
-                                            modifier = Modifier.padding(start = 86.dp, end = 16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
 
-                MinePlaylistTab.LOCAL -> {
-                    item(key = "local_header") {
-                        SmallTitle(
-                            text = "本地音乐",
-                            insideMargin = PaddingValues(horizontal = 24.dp, vertical = 8.dp)
-                        )
-                    }
-                    item(key = "local_playlist_entry") {
-                        Card(
-                            colors = CardDefaults.defaultColors(color = AppTheme.colors.surface),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
+                        Column(
+                            modifier = leftPaneModifier,
+                            verticalArrangement = Arrangement.spacedBy(if (mineMetrics.compactCards) 10.dp else 16.dp)
                         ) {
-                            PlaylistRowItem(
-                                playlist = uiState.localPlaylist,
-                                onClick = { handlePlaylistClick(uiState.localPlaylist) }
+                            UserProfileCenterpiece(
+                                backdrop = mineBackdrop,
+                                nickname = session.nickname ?: "云音乐用户",
+                                userId = session.userId,
+                                avatarUrl = session.avatarUrl,
+                                createdCount = uiState.createdPlaylists.size,
+                                favoritedCount = uiState.favoritedPlaylists.size,
+                                likedCount = uiState.likedPlaylist?.trackCount ?: 0,
+                                localCount = uiState.localSongs.size,
+                                onRefresh = onRefresh,
+                                onAccountClick = onLoginClick,
+                                isLoading = uiState.isLoading,
+                                largeCard = mineMetrics.useLargeHeroCards,
+                                largeAvatarSize = mineMetrics.largeAvatarSize,
+                                compact = mineMetrics.compactCards
                             )
-                        }
-                    }
-                    val downloadManager = PlayerEntryPoints.downloadManagerOrNull()
-                    if (downloadManager != null) {
-                        item(key = "local_download_tasks") {
-                            LaunchedEffect(downloadManager) {
-                                withContext(Dispatchers.IO) {
-                                    downloadManager.pruneDeletedCompletedTasks()
+                            Box(
+                                modifier = if (mineMetrics.useLargeHeroCards) {
+                                    Modifier.fillMaxWidth().weight(1f)
+                                } else {
+                                    Modifier.fillMaxWidth()
                                 }
+                            ) {
+                                LikedSongsHeroCard(
+                                    backdrop = mineBackdrop,
+                                    playlist = uiState.likedPlaylist,
+                                    onClick = { uiState.likedPlaylist?.let(handlePlaylistClick) },
+                                    largeCard = mineMetrics.useLargeHeroCards,
+                                    largeCoverSize = mineMetrics.largeLikedCoverSize,
+                                    fillHeight = mineMetrics.useLargeHeroCards,
+                                    compact = mineMetrics.compactCards,
+                                    showTrackCountSubtitle = true
+                                )
                             }
-                            val downloadTasks by downloadManager.tasksFlow.collectAsState()
-                            if (downloadTasks.isNotEmpty()) {
-                                DownloadTasksSection(
-                                    tasks = downloadTasks,
-                                    onPause = { downloadManager.pause(it) },
-                                    onResume = { downloadManager.resume(it) },
-                                    onRemove = { downloadManager.deleteTask(it) },
-                                    onClearFinished = { downloadManager.clearFinished() }
+                        }
+
+                        AppPullToRefresh(
+                            isRefreshing = uiState.isRefreshing,
+                            onRefresh = onRefresh,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentPadding = PaddingValues(top = statusBarHeight + 56.dp)
+                        ) {
+                            LazyColumn(
+                                state = lazyListState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    top = statusBarHeight + 8.dp,
+                                    bottom = bottomContentPadding
+                                )
+                            ) {
+                                item(key = "large_page_title") {
+                                    Spacer(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(AppleMusicTopBarDefaults.HeaderSpacerHeight + if (mineMetrics.compactCards) 4.dp else 8.dp)
+                                    )
+                                }
+
+                                stickyHeader(key = "playlist_tabs") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(tabsBackgroundColor)
+                                            .padding(
+                                                start = innerShadowPad,
+                                                end = outerShadowPad,
+                                                top = 6.dp,
+                                                bottom = 8.dp
+                                            )
+                                    ) {
+                                        MinePlaylistTabs(
+                                            backdrop = mineBackdrop,
+                                            selectedTab = uiState.selectedTab,
+                                            createdCount = uiState.createdPlaylists.size,
+                                            favoritedCount = uiState.favoritedPlaylists.size,
+                                            localCount = uiState.localSongs.size,
+                                            barHeight = mineMetrics.tabsBarHeight,
+                                            onTabSelected = onTabSelected
+                                        )
+                                    }
+                                }
+
+                                minePlaylistTabItems(
+                                    uiState = uiState,
+                                    cardStartPadding = innerShadowPad,
+                                    cardEndPadding = outerShadowPad,
+                                    headerStartPadding = innerShadowPad + 8.dp,
+                                    headerEndPadding = outerShadowPad + 8.dp,
+                                    rowCoverSize = mineMetrics.rowCoverSize,
+                                    rowVerticalPadding = mineMetrics.rowVerticalPadding,
+                                    onPlaylistClick = handlePlaylistClick,
+                                    onRefresh = onRefresh
                                 )
                             }
                         }
                     }
-                }
-            }
-
-            if (uiState.isLoading) {
-                item(key = "loading_indicator") {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                        contentAlignment = Alignment.Center
+                } else {
+                    // 平板竖屏（限宽 760dp + 顶部 50/50 并排卡片）与手机竖屏（经典全宽单列）
+                    AppPullToRefresh(
+                        isRefreshing = uiState.isRefreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = statusBarHeight + 56.dp)
                     ) {
-                        AppLoadingIndicator(
-                            color = MineAccentRed,
-                            strokeWidth = 2.5.dp,
-                            size = 26.dp
-                        )
+                        LazyColumn(
+                            state = lazyListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                top = statusBarHeight + 8.dp,
+                                bottom = bottomContentPadding
+                            )
+                        ) {
+                            item(key = "large_page_title") {
+                                Spacer(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(AppleMusicTopBarDefaults.HeaderSpacerHeight)
+                                )
+                            }
+
+                            if (mineMetrics.mode == MineLayoutMode.TABLET_PORTRAIT) {
+                                item(key = "tablet_portrait_top_cards") {
+                                    MineEqualHeightTwoCardRow(
+                                        gap = mineMetrics.paneGap,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp)
+                                            .testTag("mine_tablet_portrait_top_cards"),
+                                        first = {
+                                            UserProfileCenterpiece(
+                                                backdrop = mineBackdrop,
+                                                nickname = session.nickname ?: "云音乐用户",
+                                                userId = session.userId,
+                                                avatarUrl = session.avatarUrl,
+                                                createdCount = uiState.createdPlaylists.size,
+                                                favoritedCount = uiState.favoritedPlaylists.size,
+                                                likedCount = uiState.likedPlaylist?.trackCount ?: 0,
+                                                localCount = uiState.localSongs.size,
+                                                onRefresh = onRefresh,
+                                                onAccountClick = onLoginClick,
+                                                isLoading = uiState.isLoading,
+                                                largeCard = true,
+                                                largeAvatarSize = mineMetrics.largeAvatarSize
+                                            )
+                                        },
+                                        second = {
+                                            LikedSongsHeroCard(
+                                                backdrop = mineBackdrop,
+                                                playlist = uiState.likedPlaylist,
+                                                onClick = { uiState.likedPlaylist?.let(handlePlaylistClick) },
+                                                largeCard = true,
+                                                largeCoverSize = mineMetrics.largeLikedCoverSize,
+                                                fillHeight = true,
+                                                showTrackCountSubtitle = true
+                                            )
+                                        }
+                                    )
+                                }
+                            } else {
+                                item(key = "user_header") {
+                                    Box(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
+                                        UserProfileCenterpiece(
+                                            backdrop = mineBackdrop,
+                                            nickname = session.nickname ?: "云音乐用户",
+                                            userId = session.userId,
+                                            avatarUrl = session.avatarUrl,
+                                            createdCount = uiState.createdPlaylists.size,
+                                            favoritedCount = uiState.favoritedPlaylists.size,
+                                            likedCount = uiState.likedPlaylist?.trackCount ?: 0,
+                                            localCount = uiState.localSongs.size,
+                                            onRefresh = onRefresh,
+                                            onAccountClick = onLoginClick,
+                                            isLoading = uiState.isLoading
+                                        )
+                                    }
+                                }
+
+                                item(key = "liked_hero") {
+                                    Box(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp)) {
+                                        LikedSongsHeroCard(
+                                            backdrop = mineBackdrop,
+                                            playlist = uiState.likedPlaylist,
+                                            onClick = { uiState.likedPlaylist?.let(handlePlaylistClick) }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 使用 LazyColumn 原生 stickyHeader，与列表同帧布局以避免吸顶抖动
+                            stickyHeader(key = "playlist_tabs") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(tabsBackgroundColor)
+                                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                                ) {
+                                    MinePlaylistTabs(
+                                        backdrop = mineBackdrop,
+                                        selectedTab = uiState.selectedTab,
+                                        createdCount = uiState.createdPlaylists.size,
+                                        favoritedCount = uiState.favoritedPlaylists.size,
+                                        localCount = uiState.localSongs.size,
+                                        barHeight = mineMetrics.tabsBarHeight,
+                                        onTabSelected = onTabSelected
+                                    )
+                                }
+                            }
+
+                            minePlaylistTabItems(
+                                uiState = uiState,
+                                cardStartPadding = 16.dp,
+                                cardEndPadding = 16.dp,
+                                headerStartPadding = 24.dp,
+                                headerEndPadding = 24.dp,
+                                rowCoverSize = mineMetrics.rowCoverSize,
+                                rowVerticalPadding = mineMetrics.rowVerticalPadding,
+                                onPlaylistClick = handlePlaylistClick,
+                                onRefresh = onRefresh
+                            )
+                        }
                     }
                 }
-            }
-        }
             }
         }
         }
@@ -505,6 +600,7 @@ fun MineScreen(
             collapseFractionProvider = { if (isLoggedIn) collapseFractionState.value else 0f },
             statusBarHeight = statusBarHeight,
             backdrop = topBarBackdrop,
+            contentMaxWidth = mineMetrics.contentMaxWidth,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .zIndex(4f)
@@ -632,11 +728,229 @@ internal fun mineDetailDefaultStyle(
  * 的整个内容 DSL）每帧重新组合一次。把读取动作放进这个子组件后，滚动时只有
  * 这个顶栏自己重组。
  */
+/** 平板竖屏顶部双卡等高并排容器：先测量左侧资料卡自然高度，再以该高度固定右侧红心卡，避免 IntrinsicSize 依赖。 */
+@Composable
+private fun MineEqualHeightTwoCardRow(
+    gap: Dp,
+    modifier: Modifier = Modifier,
+    first: @Composable () -> Unit,
+    second: @Composable () -> Unit
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Box(Modifier.fillMaxWidth()) { first() }
+            Box(Modifier.fillMaxWidth()) { second() }
+        }
+    ) { measurables, constraints ->
+        val totalWidth = constraints.maxWidth
+        val gapPx = gap.roundToPx().coerceAtMost(totalWidth / 4)
+        val colWidth = ((totalWidth - gapPx) / 2).coerceAtLeast(1)
+        val firstPlaceable = measurables[0].measure(
+            Constraints(
+                minWidth = colWidth,
+                maxWidth = colWidth,
+                minHeight = 0,
+                maxHeight = Constraints.Infinity
+            )
+        )
+        val targetHeight = firstPlaceable.height.coerceAtLeast(1)
+        val secondPlaceable = measurables[1].measure(Constraints.fixed(colWidth, targetHeight))
+        layout(totalWidth, targetHeight) {
+            firstPlaceable.placeRelative(0, 0)
+            secondPlaceable.placeRelative(colWidth + gapPx, 0)
+        }
+    }
+}
+
+/** 复用自建 / 收藏 / 本地三个分类下的单列紧凑列表项构建器。 */
+private fun LazyListScope.minePlaylistTabItems(
+    uiState: MineUiState,
+    cardStartPadding: Dp,
+    cardEndPadding: Dp,
+    headerStartPadding: Dp,
+    headerEndPadding: Dp,
+    rowCoverSize: Dp,
+    rowVerticalPadding: Dp,
+    onPlaylistClick: (UserPlaylist) -> Unit,
+    onRefresh: () -> Unit
+) {
+    when (uiState.selectedTab) {
+        MinePlaylistTab.CREATED -> {
+            if (uiState.createdPlaylists.isEmpty() && !uiState.isLoading) {
+                if (!uiState.errorMessage.isNullOrBlank()) {
+                    item(key = "error_created") {
+                        Box(modifier = Modifier.padding(start = cardStartPadding, end = cardEndPadding, top = 16.dp, bottom = 16.dp)) {
+                            MineErrorNotice(
+                                message = uiState.errorMessage,
+                                onRetry = onRefresh
+                            )
+                        }
+                    }
+                } else {
+                    item(key = "empty_created") {
+                        Box(modifier = Modifier.padding(start = cardStartPadding, end = cardEndPadding, top = 16.dp, bottom = 16.dp)) {
+                            EmptyPlaylistNotice("暂无自建歌单")
+                        }
+                    }
+                }
+            } else {
+                item(key = "created_header") {
+                    SmallTitle(
+                        text = "自建歌单 (${uiState.createdPlaylists.size})",
+                        insideMargin = PaddingValues(start = headerStartPadding, end = headerEndPadding, top = 8.dp, bottom = 8.dp)
+                    )
+                }
+                item(key = "created_playlists_card") {
+                    Card(
+                        colors = CardDefaults.defaultColors(color = AppTheme.colors.surface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = cardStartPadding, end = cardEndPadding)
+                    ) {
+                        uiState.createdPlaylists.forEachIndexed { index, playlist ->
+                            PlaylistRowItem(
+                                playlist = playlist,
+                                coverSize = rowCoverSize,
+                                verticalPadding = rowVerticalPadding,
+                                onClick = { onPlaylistClick(playlist) }
+                            )
+                            if (index < uiState.createdPlaylists.lastIndex) {
+                                HorizontalDivider(
+                                    color = MineDividerColor,
+                                    thickness = 0.5.dp,
+                                    modifier = Modifier.padding(start = rowCoverSize + 30.dp, end = 16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        MinePlaylistTab.FAVORITED -> {
+            if (uiState.favoritedPlaylists.isEmpty() && !uiState.isLoading) {
+                if (!uiState.errorMessage.isNullOrBlank()) {
+                    item(key = "error_favorited") {
+                        Box(modifier = Modifier.padding(start = cardStartPadding, end = cardEndPadding, top = 16.dp, bottom = 16.dp)) {
+                            MineErrorNotice(
+                                message = uiState.errorMessage,
+                                onRetry = onRefresh
+                            )
+                        }
+                    }
+                } else {
+                    item(key = "empty_favorited") {
+                        Box(modifier = Modifier.padding(start = cardStartPadding, end = cardEndPadding, top = 16.dp, bottom = 16.dp)) {
+                            EmptyPlaylistNotice("暂无收藏歌单")
+                        }
+                    }
+                }
+            } else {
+                item(key = "favorited_header") {
+                    SmallTitle(
+                        text = "收藏歌单 (${uiState.favoritedPlaylists.size})",
+                        insideMargin = PaddingValues(start = headerStartPadding, end = headerEndPadding, top = 8.dp, bottom = 8.dp)
+                    )
+                }
+                item(key = "favorited_playlists_card") {
+                    Card(
+                        colors = CardDefaults.defaultColors(color = AppTheme.colors.surface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = cardStartPadding, end = cardEndPadding)
+                    ) {
+                        uiState.favoritedPlaylists.forEachIndexed { index, playlist ->
+                            PlaylistRowItem(
+                                playlist = playlist,
+                                coverSize = rowCoverSize,
+                                verticalPadding = rowVerticalPadding,
+                                onClick = { onPlaylistClick(playlist) }
+                            )
+                            if (index < uiState.favoritedPlaylists.lastIndex) {
+                                HorizontalDivider(
+                                    color = MineDividerColor,
+                                    thickness = 0.5.dp,
+                                    modifier = Modifier.padding(start = rowCoverSize + 30.dp, end = 16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        MinePlaylistTab.LOCAL -> {
+            item(key = "local_header") {
+                SmallTitle(
+                    text = "本地音乐",
+                    insideMargin = PaddingValues(start = headerStartPadding, end = headerEndPadding, top = 8.dp, bottom = 8.dp)
+                )
+            }
+            item(key = "local_playlist_entry") {
+                Card(
+                    colors = CardDefaults.defaultColors(color = AppTheme.colors.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = cardStartPadding, end = cardEndPadding)
+                ) {
+                    PlaylistRowItem(
+                        playlist = uiState.localPlaylist,
+                        coverSize = rowCoverSize,
+                        verticalPadding = rowVerticalPadding,
+                        onClick = { onPlaylistClick(uiState.localPlaylist) }
+                    )
+                }
+            }
+            val downloadManager = PlayerEntryPoints.downloadManagerOrNull()
+            if (downloadManager != null) {
+                item(key = "local_download_tasks") {
+                    LaunchedEffect(downloadManager) {
+                        withContext(Dispatchers.IO) {
+                            downloadManager.pruneDeletedCompletedTasks()
+                        }
+                    }
+                    val downloadTasks by downloadManager.tasksFlow.collectAsState()
+                    if (downloadTasks.isNotEmpty()) {
+                        DownloadTasksSection(
+                            tasks = downloadTasks,
+                            cardStartPadding = cardStartPadding,
+                            cardEndPadding = cardEndPadding,
+                            headerStartPadding = headerStartPadding,
+                            headerEndPadding = headerEndPadding,
+                            onPause = { downloadManager.pause(it) },
+                            onResume = { downloadManager.resume(it) },
+                            onRemove = { downloadManager.deleteTask(it) },
+                            onClearFinished = { downloadManager.clearFinished() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (uiState.isLoading) {
+        item(key = "loading_indicator") {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                AppLoadingIndicator(
+                    color = MineAccentRed,
+                    strokeWidth = 2.5.dp,
+                    size = 26.dp
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun MineCollapsedTopBar(
     collapseFractionProvider: () -> Float,
     statusBarHeight: Dp,
     backdrop: Backdrop,
+    contentMaxWidth: Dp = Dp.Unspecified,
     modifier: Modifier = Modifier
 ) {
     // 顶部栏不渲染右上角头像，避免与下方用户信息卡片中的头像重复出现；点击下方资料卡片即可打开账户与设置页。
@@ -645,6 +959,7 @@ private fun MineCollapsedTopBar(
         collapseFractionProvider = collapseFractionProvider,
         statusBarHeight = statusBarHeight,
         backdrop = backdrop,
+        contentMaxWidth = contentMaxWidth,
         modifier = modifier
     )
 }
@@ -669,83 +984,181 @@ private fun UserProfileCenterpiece(
     localCount: Int,
     onRefresh: () -> Unit,
     onAccountClick: () -> Unit,
-    isLoading: Boolean
+    isLoading: Boolean,
+    largeCard: Boolean = false,
+    largeAvatarSize: Dp = 116.dp,
+    compact: Boolean = false,
+    fillHeight: Boolean = false
 ) {
+    val statBgColor = Color.White.copy(alpha = if (AppTheme.isDark) 0.08f else 0.24f)
+    val statDividerColor = Color.White.copy(alpha = if (AppTheme.isDark) 0.14f else 0.42f)
+
     GlassSurface(
         backdrop = backdrop,
-        modifier = Modifier.fillMaxWidth().bouncyClickable(
-            pressedScale = BouncyClickableDefaults.LargeCardPressedScale,
-            onClick = onAccountClick
-        ),
-        cornerRadius = 28.dp, // 用户信息卡片圆角
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
+            .bouncyClickable(
+                pressedScale = BouncyClickableDefaults.LargeCardPressedScale,
+                onClick = onAccountClick
+            ),
+        cornerRadius = if (compact) 22.dp else 28.dp, // 用户信息卡片圆角
         surfaceAlpha = 0.30f, // 玻璃卡片底色透明度
         interactiveHighlight = true
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+        if (largeCard) {
+            // 平板横/竖屏大名片：顶部居中放大头像 + 昵称/UID + 底部单行四项统计栏，紧凑留出空间给下方红心大卡
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = if (fillHeight) Arrangement.SpaceBetween else Arrangement.Top
             ) {
-                UserAvatar(
-                    avatarUrl = avatarUrl,
-                    displayName = nickname,
-                    size = 64.dp, // 用户头像尺寸
-                    showBorder = false
-                )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = nickname,
-                        style = MiuixTheme.textStyles.title2.copy(
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MineTextPrimary
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "UID $userId",
-                        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, color = MineTextSecondary)
-                    )
-                }
-                GlassIconButton(
-                    backdrop = backdrop,
-                    painter = painterResource(id = R.drawable.ic_refresh),
-                    contentDescription = "刷新歌单",
-                    tint = if (isLoading) MineAccentRed else MineTextPrimary,
-                    onClick = onRefresh,
-                    enabled = !isLoading
-                ) {
-                    if (isLoading) {
-                        AppLoadingIndicator(
-                            color = MineAccentRed,
-                            strokeWidth = 2.dp,
-                            size = 17.dp
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    GlassIconButton(
+                        backdrop = backdrop,
+                        painter = painterResource(id = R.drawable.ic_refresh),
+                        contentDescription = "刷新歌单",
+                        tint = if (isLoading) MineAccentRed else MineTextPrimary,
+                        onClick = onRefresh,
+                        enabled = !isLoading,
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    ) {
+                        if (isLoading) {
+                            AppLoadingIndicator(
+                                color = MineAccentRed,
+                                strokeWidth = 2.dp,
+                                size = 17.dp
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        UserAvatar(
+                            avatarUrl = avatarUrl,
+                            displayName = nickname,
+                            size = largeAvatarSize, // 平板大名片头像尺寸（随横/竖屏高度自适应）
+                            showBorder = false
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = nickname,
+                            style = MiuixTheme.textStyles.title2.copy(
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MineTextPrimary
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "UID $userId",
+                            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, color = MineTextSecondary),
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(18.dp))
-            val statBgColor = Color.White.copy(alpha = if (AppTheme.isDark) 0.08f else 0.24f) // 统计栏胶囊背景透明度（深色/浅色区分）
-            Row(
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(statBgColor)
+                        .padding(vertical = 8.dp, horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ProfileStatItem("喜欢", "$likedCount")
+                    ProfileStatDivider()
+                    ProfileStatItem("创建", "$createdCount")
+                    ProfileStatDivider()
+                    ProfileStatItem("收藏", "$favoritedCount")
+                    ProfileStatDivider()
+                    ProfileStatItem("本地", "$localCount")
+                }
+            }
+        } else {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp)) // 统计栏圆角
-                    .background(statBgColor)
-                    .padding(vertical = 12.dp, horizontal = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
+                    .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
+                    .padding(if (compact) 14.dp else 18.dp),
+                verticalArrangement = if (fillHeight) Arrangement.SpaceBetween else Arrangement.Top
             ) {
-                ProfileStatItem("喜欢", "$likedCount")
-                ProfileStatDivider()
-                ProfileStatItem("创建", "$createdCount")
-                ProfileStatDivider()
-                ProfileStatItem("收藏", "$favoritedCount")
-                ProfileStatDivider()
-                ProfileStatItem("本地", "$localCount")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    UserAvatar(
+                        avatarUrl = avatarUrl,
+                        displayName = nickname,
+                        size = if (compact) 48.dp else 64.dp, // 用户头像尺寸
+                        showBorder = false
+                    )
+                    Spacer(modifier = Modifier.width(if (compact) 12.dp else 14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = nickname,
+                            style = MiuixTheme.textStyles.title2.copy(
+                                fontSize = if (compact) 17.sp else 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MineTextPrimary
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(if (compact) 2.dp else 4.dp))
+                        Text(
+                            text = "UID $userId",
+                            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, color = MineTextSecondary)
+                        )
+                    }
+                    GlassIconButton(
+                        backdrop = backdrop,
+                        painter = painterResource(id = R.drawable.ic_refresh),
+                        contentDescription = "刷新歌单",
+                        tint = if (isLoading) MineAccentRed else MineTextPrimary,
+                        onClick = onRefresh,
+                        enabled = !isLoading
+                    ) {
+                        if (isLoading) {
+                            AppLoadingIndicator(
+                                color = MineAccentRed,
+                                strokeWidth = 2.dp,
+                                size = 17.dp
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(if (compact) 12.dp else 18.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(if (compact) 14.dp else 18.dp)) // 统计栏圆角
+                        .background(statBgColor)
+                        .padding(vertical = if (compact) 8.dp else 12.dp, horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ProfileStatItem("喜欢", "$likedCount")
+                    ProfileStatDivider()
+                    ProfileStatItem("创建", "$createdCount")
+                    ProfileStatDivider()
+                    ProfileStatItem("收藏", "$favoritedCount")
+                    ProfileStatDivider()
+                    ProfileStatItem("本地", "$localCount")
+                }
             }
         }
     }
@@ -758,12 +1171,14 @@ private fun GlassIconButton(
     contentDescription: String,
     tint: Color,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     overlay: @Composable BoxScope.() -> Unit = {}
 ) {
     LiquidGlassCircleButton(
         onClick = onClick,
         backdrop = backdrop,
+        modifier = modifier,
         size = 38.dp, // 玻璃图标按钮直径
         enabled = enabled,
         contentDescription = contentDescription
@@ -789,12 +1204,12 @@ private fun ProfileStatDivider() {
 }
 
 @Composable
-private fun ProfileStatItem(title: String, value: String) {
+private fun ProfileStatItem(title: String, value: String, large: Boolean = false) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
             style = MiuixTheme.textStyles.headline1.copy(
-                fontSize = 16.sp,
+                fontSize = if (large) 19.sp else 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = MineTextPrimary
             )
@@ -802,7 +1217,10 @@ private fun ProfileStatItem(title: String, value: String) {
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = title,
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp, color = MineTextSecondary)
+            style = MiuixTheme.textStyles.footnote1.copy(
+                fontSize = if (large) 12.sp else 11.sp,
+                color = MineTextSecondary
+            )
         )
     }
 }
@@ -880,74 +1298,193 @@ private fun MineLoggedOutView(
 private fun LikedSongsHeroCard(
     backdrop: Backdrop,
     playlist: UserPlaylist?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    largeCard: Boolean = false,
+    largeCoverSize: Dp = 216.dp,
+    compact: Boolean = false,
+    fillHeight: Boolean = false,
+    showTrackCountSubtitle: Boolean = false
 ) {
     GlassSurface(
         backdrop = backdrop,
-        modifier = Modifier.fillMaxWidth().bouncyClickable(
-            pressedScale = BouncyClickableDefaults.LargeCardPressedScale,
-            onClick = onClick
-        ),
-        cornerRadius = 26.dp, // 红心歌单卡片圆角
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
+            .bouncyClickable(
+                pressedScale = BouncyClickableDefaults.LargeCardPressedScale,
+                onClick = onClick
+            ),
+        cornerRadius = if (compact) 22.dp else 28.dp, // 红心歌单卡片圆角
         surfaceAlpha = 0.26f, // 红心歌单卡片玻璃底色透明度
         interactiveHighlight = true
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
+        if (largeCard) {
+            // 平板横/竖屏红心大卡片：上部按剩余空间自动撑满最大纯净 1:1 封面，底部标题/曲目数 + 珊瑚红大播放按钮
+            Column(
                 modifier = Modifier
-                    .size(70.dp) // 红心歌单封面尺寸
-                    .squircleClip(18.dp) // 封面超椭圆圆角
-                    .background(Color.White.copy(alpha = if (AppTheme.isDark) 0.10f else 0.32f)),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = if (fillHeight) Arrangement.SpaceBetween else Arrangement.Top,
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (!playlist?.coverUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = playlist.coverUrl.toCoverThumbnailUrl(180),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_heart_filled),
-                        contentDescription = null,
-                        tint = MineAccentRed,
-                        modifier = Modifier.size(34.dp)
-                    )
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (fillHeight) Modifier.weight(1f) else Modifier),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val coverSide = if (fillHeight) {
+                        minOf(maxWidth, maxHeight).coerceAtLeast(88.dp)
+                    } else {
+                        minOf(maxWidth, largeCoverSize).coerceAtLeast(88.dp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(coverSide)
+                            .squircleClip(24.dp)
+                            .background(Color.White.copy(alpha = if (AppTheme.isDark) 0.10f else 0.36f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!playlist?.coverUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = playlist.coverUrl.toCoverThumbnailUrl(540),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_heart_filled),
+                                contentDescription = null,
+                                tint = MineAccentRed,
+                                modifier = Modifier.size(60.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = "我喜欢的音乐",
+                            style = MiuixTheme.textStyles.headline1.copy(
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MineTextPrimary
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "${playlist?.trackCount ?: 0} 首红心歌曲",
+                            style = MiuixTheme.textStyles.footnote1.copy(
+                                fontSize = 12.5.sp,
+                                color = MineTextSecondary
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(MineAccentRed.copy(alpha = 0.92f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_mini_play),
+                            contentDescription = "播放我喜欢的音乐",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = "我喜欢的音乐",
-                    style = MiuixTheme.textStyles.headline1.copy(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MineTextPrimary
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Box(
+        } else {
+            Row(
                 modifier = Modifier
-                    .size(44.dp) // 卡片右侧播放按钮直径
-                    .clip(CircleShape)
-                    .background(MineAccentRed.copy(alpha = 0.92f)),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
+                    .padding(if (compact) 12.dp else 16.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_mini_play),
-                    contentDescription = "播放我喜欢的音乐",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(if (compact) 54.dp else 70.dp) // 红心歌单封面尺寸
+                        .squircleClip(if (compact) 14.dp else 18.dp) // 封面超椭圆圆角
+                        .background(Color.White.copy(alpha = if (AppTheme.isDark) 0.10f else 0.32f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!playlist?.coverUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = playlist.coverUrl.toCoverThumbnailUrl(180),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_heart_filled),
+                            contentDescription = null,
+                            tint = MineAccentRed,
+                            modifier = Modifier.size(if (compact) 26.dp else 34.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(if (compact) 12.dp else 14.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "我喜欢的音乐",
+                        style = MiuixTheme.textStyles.headline1.copy(
+                            fontSize = if (compact) 16.sp else 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MineTextPrimary
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (showTrackCountSubtitle) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "${playlist?.trackCount ?: 0} 首曲目",
+                            style = MiuixTheme.textStyles.footnote1.copy(
+                                fontSize = 12.sp,
+                                color = MineTextSecondary
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(if (compact) 38.dp else 44.dp) // 卡片右侧播放按钮直径
+                        .clip(CircleShape)
+                        .background(MineAccentRed.copy(alpha = 0.92f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_mini_play),
+                        contentDescription = "播放我喜欢的音乐",
+                        tint = Color.White,
+                        modifier = Modifier.size(if (compact) 20.dp else 24.dp)
+                    )
+                }
             }
         }
     }
@@ -960,6 +1497,7 @@ private fun MinePlaylistTabs(
     createdCount: Int = 0,
     favoritedCount: Int = 0,
     localCount: Int = 0,
+    barHeight: Dp = 50.dp,
     onTabSelected: (MinePlaylistTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -981,8 +1519,8 @@ private fun MinePlaylistTabs(
         selectedIndex = selectedIndex,
         onSelect = { settledIndex -> currentOnTabSelected(tabs[settledIndex].first) },
         modifier = modifier.fillMaxWidth(),
-        barHeight = 50.dp, // 分类分段栏高度
-        cornerRadius = 25.dp // 分类分段栏圆角（半高形成胶囊外框）
+        barHeight = barHeight, // 分类分段栏高度
+        cornerRadius = barHeight / 2 // 分类分段栏圆角（半高形成胶囊外框）
     ) { isInsideSlider ->
         Row(modifier = Modifier.fillMaxSize()) {
             tabs.forEach { (tab, title) ->
@@ -1024,18 +1562,20 @@ private fun MinePlaylistTabs(
 @Composable
 private fun PlaylistRowItem(
     playlist: UserPlaylist,
+    coverSize: Dp = 56.dp,
+    verticalPadding: Dp = 12.dp,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(56.dp) // 歌单列表项封面尺寸
+                .size(coverSize) // 歌单列表项封面尺寸
                 .squircleClip(10.dp) // 封面超椭圆圆角
                 .background(Color.White.copy(alpha = if (AppTheme.isDark) 0.12f else 0.42f)),
             contentAlignment = Alignment.Center
@@ -1088,6 +1628,10 @@ private fun PlaylistRowItem(
 @Composable
 private fun DownloadTasksSection(
     tasks: List<DownloadTask>,
+    cardStartPadding: Dp = 16.dp,
+    cardEndPadding: Dp = 16.dp,
+    headerStartPadding: Dp = 24.dp,
+    headerEndPadding: Dp = 24.dp,
     onPause: (Long) -> Unit,
     onResume: (Long) -> Unit,
     onRemove: (Long) -> Unit,
@@ -1100,7 +1644,7 @@ private fun DownloadTasksSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 8.dp),
+                .padding(start = headerStartPadding, end = headerEndPadding, top = 8.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1131,7 +1675,7 @@ private fun DownloadTasksSection(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .padding(start = cardStartPadding, end = cardEndPadding)
         ) {
             tasks.forEachIndexed { index, task ->
                 if (index > 0) {
