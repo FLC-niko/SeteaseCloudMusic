@@ -239,8 +239,8 @@ internal fun CompactPlaylistDetailScreen(
                         } else {
                             null
                         },
-                        useEdgeExtension = isWideSingleColumn && currentStyle == PlaylistDetailStyle.FULL_COVER,
-                        wideArtworkSize = wideHeroArtworkWidth,
+                        useEdgeExtension = currentStyle == PlaylistDetailStyle.FULL_COVER,
+                        wideArtworkSize = if (isWideSingleColumn) wideHeroArtworkWidth else null,
                         appleMusicCoverWidthFraction = if (isWideSingleColumn) 1f else null,
                         isHeroAnimating = isHeroInViewport && !isTransitioning,
                         isTransitioning = isTransitioning,
@@ -683,7 +683,7 @@ internal fun RenderPlaylistHero(
     mediaOnly: Boolean = false,
     artworkHeight: androidx.compose.ui.unit.Dp? = null,
     useEdgeExtension: Boolean = false,
-    wideArtworkSize: androidx.compose.ui.unit.Dp = 440.dp,
+    wideArtworkSize: androidx.compose.ui.unit.Dp? = null,
     appleMusicCoverWidthFraction: Float? = null,
     isHeroAnimating: Boolean = true,
     isTransitioning: Boolean = false,

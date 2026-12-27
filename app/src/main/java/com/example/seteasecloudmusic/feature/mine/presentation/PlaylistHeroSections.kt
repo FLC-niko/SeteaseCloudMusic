@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +35,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -76,15 +76,6 @@ private val BottomEdgeBlurMask = Brush.verticalGradient(
     0.80f to Color.Black.copy(alpha = 0.65f),
     0.88f to Color.Black,
     1.00f to Color.Black
-)
-
-// 将 0.68..1.00 区间重映射到仅占底部 32% 高度的局部坐标系，缩小离屏模糊渲染面积
-private const val BottomEdgeBlurHeightFraction = 0.32f // 底部模糊层占封面高度比例
-private val BottomEdgeBlurMaskLocal = Brush.verticalGradient(
-    0.000f to Color.Transparent,
-    0.375f to Color.Black.copy(alpha = 0.65f),
-    0.625f to Color.Black,
-    1.000f to Color.Black
 )
 
 /** 歌单展示标题（将后缀型喜欢的音乐歌单统一规范为「我喜欢的音乐」）。 */
@@ -162,7 +153,7 @@ fun PlaylistHeroAppleMusicSection(
 }
 
 /**
- * 风格 2：静态海报墙（4x4 多封面拼贴网格，底部使用取色渐变遮罩衔接背景）。
+ * 风格 2：静态海报墙（4x4 多封面拼贴网格，底缘向下外延柔光模糊至标题与播放键区域，不遮挡海报主体）。
  */
 @Composable
 fun PlaylistHeroPosterWallSection(
@@ -183,67 +174,136 @@ fun PlaylistHeroPosterWallSection(
     }
     val totalCount = detail.trackCount.coerceAtLeast(detail.tracks.size)
     val maskColor = dominantDarkColor
+    val effectiveDark = isDark && maskColor.luminance() < 0.7f
+    val posterShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+    val extensionHeight = 128.dp
+    val supportsDownwardBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val maskColorState = rememberUpdatedState(maskColor)
+    val posterBackdrop = rememberLayerBackdrop {
+        drawRect(maskColorState.value)
+        drawContent()
+    }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // 4x4 顶格海报拼贴网格（非顶格模式添加顶部圆角，与动态海报墙保持统一卡片观感）
-        val posterShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        // 4x4 网格真实高度 = 宽度 + 3 条 1dp 横向分割线
+        val gridHeight = maxWidth + 3.dp
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (topInset > 0.dp) Modifier else Modifier.clip(posterShape))
+                .height(gridHeight + extensionHeight)
+                .align(Alignment.TopCenter)
+                .then(
+                    if (topInset > 0.dp) Modifier.clipToBounds() else Modifier.clip(posterShape)
+                )
         ) {
-            PosterCoverGrid(
-                covers = wallCovers,
-                dominantDarkColor = dominantDarkColor,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // 底部多段渐变遮罩：将网格底缘过渡至页面背景色，下延 4dp 覆盖像素接缝
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp) // 底部渐变遮罩高度
-                    .align(Alignment.BottomCenter)
-                    .offset(y = 4.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            0.00f to Color.Transparent,
-                            0.12f to maskColor.copy(alpha = 0.03f),
-                            0.24f to maskColor.copy(alpha = 0.12f),
-                            0.36f to maskColor.copy(alpha = 0.28f),
-                            0.48f to maskColor.copy(alpha = 0.48f),
-                            0.60f to maskColor.copy(alpha = 0.68f),
-                            0.72f to maskColor.copy(alpha = 0.84f),
-                            0.84f to maskColor.copy(alpha = 0.95f),
-                            0.92f to maskColor,
-                            1.00f to maskColor
-                        )
+                    .fillMaxSize()
+                    .then(if (supportsDownwardBlur) Modifier.layerBackdrop(posterBackdrop) else Modifier)
+            ) {
+                // 底层：向下外延镜像带（向上延伸 16dp 完整垫在底缘羽化区之下，彻底杜绝底色从羽化缝透出形成白带）
+                if (supportsDownwardBlur) {
+                    PosterGridMirroredExtensionStrip(
+                        covers = wallCovers,
+                        dominantDarkColor = dominantDarkColor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(extensionHeight + 16.dp)
+                            .align(Alignment.TopCenter)
+                            .offset(y = gridHeight - 16.dp)
+                            .blur(6.dp, BlurredEdgeTreatment.Rectangle)
                     )
-            )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(extensionHeight + 2.dp)
+                            .align(Alignment.TopCenter)
+                            .offset(y = gridHeight - 2.dp)
+                            .background(maskColor)
+                    )
+                }
+
+                // 顶层：完整清晰的 4x4 网格，仅在最底缘 8dp（始终完全覆盖在底层镜像带之上）做微羽化无缝融合
+                PosterCoverGrid(
+                    covers = wallCovers,
+                    dominantDarkColor = dominantDarkColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .then(
+                            if (supportsDownwardBlur) {
+                                Modifier
+                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                    .drawWithContent {
+                                        drawContent()
+                                        val featherPx = 8.dp.toPx()
+                                        val startY = (size.height - featherPx).coerceAtLeast(0f)
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                0f to Color.Black,
+                                                1f to Color.Transparent,
+                                                startY = startY,
+                                                endY = size.height
+                                            ),
+                                            topLeft = Offset(0f, startY),
+                                            size = Size(size.width, size.height - startY),
+                                            blendMode = BlendMode.DstIn
+                                        )
+                                    }
+                            } else {
+                                Modifier
+                            }
+                        )
+                )
+            }
+
+            if (supportsDownwardBlur) {
+                DownwardBlurExtensionOverlay(
+                    backdrop = posterBackdrop,
+                    maskColor = maskColor,
+                    extensionHeight = extensionHeight,
+                    enableBlur = true,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            } else {
+                // Android 10-11 无实时模糊兜底：仅做轻度底缘接缝淡出
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(24.dp)
+                        .align(Alignment.TopCenter)
+                        .offset(y = gridHeight - 24.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                1f to maskColor
+                            )
+                        )
+                )
+            }
         }
 
-        if (!showControls) return@Column
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        PlaylistHeroTitleAndPlayButton(
-            detail = detail,
-            totalCount = totalCount,
-            isDark = isDark,
-            onPlayAll = onPlayAll,
-            titleAlphaProvider = titleAlphaProvider,
-            onTitlePositioned = onTitlePositioned,
-            onTitleLineCount = onTitleLineCount,
-            modifier = Modifier.fillMaxWidth()
-        )
+        if (showControls) {
+            PlaylistHeroTitleAndPlayButton(
+                detail = detail,
+                totalCount = totalCount,
+                isDark = effectiveDark,
+                onPlayAll = onPlayAll,
+                titleAlphaProvider = titleAlphaProvider,
+                onTitlePositioned = onTitlePositioned,
+                onTitleLineCount = onTitleLineCount,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = gridHeight + 12.dp, bottom = 6.dp)
+            )
+        }
     }
 }
 
 /**
- * 风格 3：动态海报墙（30° 倾斜交替多列滚动封面墙，叠加底缘模糊与渐变遮罩，标题与播放键位于过渡区上方）。
+ * 风格 3：动态海报墙（30° 倾斜交替多列滚动封面墙，底缘向下实时外延柔光模糊至标题与播放键区域，不遮挡海报主体）。
  */
 @Composable
 fun PlaylistHeroDynamicPosterWallSection(
@@ -270,9 +330,7 @@ fun PlaylistHeroDynamicPosterWallSection(
     // 结合背景亮度判断前景色，避免浅色取色背景上出现低对比度白字
     val effectiveDark = isDark && maskColor.luminance() < 0.7f
     val artworkShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
-    val smoothScrimBrush = remember(maskColor) {
-        buildSmoothHeroScrimBrush(maskColor)
-    }
+    val extensionHeight = 128.dp
     val maskColorState = rememberUpdatedState(maskColor)
     val wallBackdrop = rememberLayerBackdrop {
         drawRect(maskColorState.value)
@@ -280,53 +338,41 @@ fun PlaylistHeroDynamicPosterWallSection(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        // 动态海报墙容器高度：顶格模式沿用 380dp+状态栏；非顶格卡片模式按容器宽度等比 1:1（避免平板下被压扁到 300dp）
+        // 动态海报墙主体清晰区高度：顶格模式按 ~1:1 比例（350dp+状态栏），非顶格卡片模式按容器宽度等比 1:1
         val artworkBoxHeight = artworkHeight
-            ?: if (topInset > 0.dp) 380.dp + topInset else maxWidth.coerceIn(300.dp, 500.dp)
+            ?: if (topInset > 0.dp) 350.dp + topInset else maxWidth.coerceIn(300.dp, 540.dp)
+        val totalWallHeight = artworkBoxHeight + extensionHeight
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(artworkBoxHeight)
+                .height(totalWallHeight)
                 .align(Alignment.TopCenter)
-                .background(maskColor)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = 8.dp) // 底部留白 8dp 配合外延遮罩，避免弹性缩放时露出边缘接缝
-                    .then(
-                        if (topInset > 0.dp) Modifier.clipToBounds() else Modifier.clip(artworkShape)
-                    )
-            ) {
-                ScrollingPosterWall(
-                    covers = wallCovers,
-                    isAnimating = isAnimating,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(if (!isTransitioning) Modifier.layerBackdrop(wallBackdrop) else Modifier)
+                .then(
+                    if (topInset > 0.dp) Modifier.clipToBounds() else Modifier.clip(artworkShape)
                 )
-
-                if (!isTransitioning) {
-                    BottomBackdropBlurOverlay(
-                        backdrop = wallBackdrop,
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                    )
-                }
-                TopProtectionScrim(topInset = topInset)
-            }
-
-            Box(
+        ) {
+            ScrollingPosterWall(
+                covers = wallCovers,
+                isAnimating = isAnimating,
                 modifier = Modifier
                     .fillMaxSize()
-                    .offset(y = 4.dp) // 下延 4dp 覆盖底部接缝
-                    .background(brush = smoothScrimBrush)
+                    .then(if (!isTransitioning) Modifier.layerBackdrop(wallBackdrop) else Modifier)
             )
+
+            DownwardBlurExtensionOverlay(
+                backdrop = wallBackdrop,
+                maskColor = maskColor,
+                extensionHeight = extensionHeight,
+                enableBlur = !isTransitioning,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+
+            TopProtectionScrim(topInset = topInset)
         }
 
         if (showControls) {
-            // 标题与播放按钮叠加在封面底缘上方 58dp 处，并限制最小顶部留白防止遮挡顶栏
-            val contentTopPadding = (artworkBoxHeight - 58.dp)
-                .coerceAtLeast(if (topInset > 0.dp) topInset + 160.dp else 180.dp)
+            // 标题与播放按钮落在主体底缘下方 12dp 的向外模糊过渡区，完全不遮挡海报主体
             PlaylistHeroTitleAndPlayButton(
                 detail = detail,
                 totalCount = totalCount,
@@ -337,7 +383,7 @@ fun PlaylistHeroDynamicPosterWallSection(
                 onTitleLineCount = onTitleLineCount,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = contentTopPadding, bottom = 6.dp)
+                    .padding(top = artworkBoxHeight + 12.dp, bottom = 6.dp)
             )
         }
     }
@@ -357,7 +403,7 @@ fun PlaylistHeroFullCoverSection(
     showControls: Boolean = true,
     artworkHeight: Dp? = null,
     useEdgeExtension: Boolean = false,
-    wideArtworkSize: Dp = 440.dp,
+    wideArtworkSize: Dp? = null,
     isTransitioning: Boolean = false,
     titleAlphaProvider: () -> Float = { 1f },
     onTitlePositioned: ((LayoutCoordinates) -> Unit)? = null,
@@ -371,14 +417,23 @@ fun PlaylistHeroFullCoverSection(
     val maskColor = dominantDarkColor
     val effectiveDark = isDark && maskColor.luminance() < 0.7f
 
-    // 平板竖屏居中限宽外延模式：原图 1:1 居中完整展示，向左、向右、向下无损延展柔和氛围
+    // 无损向外延展模式：
+    // - 平板竖屏（wideArtworkSize != null）：原图 1:1 居中限宽完整展示，向左/右/下三侧无损延展柔和氛围；
+    // - 手机竖屏（wideArtworkSize == null）：原图 1:1 顶格全宽完整展示，向下无损延展柔和氛围至标题与播放键区。
     if (useEdgeExtension) {
         BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-            val metrics = computePortraitWideFullCoverMetrics(
-                containerWidth = maxWidth,
-                artworkSize = wideArtworkSize,
-                bottomExtensionHeight = 172.dp
-            )
+            val metrics = if (wideArtworkSize != null) {
+                computePortraitWideFullCoverMetrics(
+                    containerWidth = maxWidth,
+                    artworkSize = wideArtworkSize,
+                    bottomExtensionHeight = 148.dp
+                )
+            } else {
+                computePhonePortraitFullCoverMetrics(
+                    containerWidth = maxWidth,
+                    bottomExtensionHeight = 136.dp
+                )
+            }
             val totalBackdropHeight = metrics.artworkSize + metrics.bottomSpread
             Box(
                 modifier = Modifier
@@ -406,7 +461,7 @@ fun PlaylistHeroFullCoverSection(
                     onTitleLineCount = onTitleLineCount,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = metrics.artworkSize + 14.dp, bottom = 6.dp)
+                        .padding(top = metrics.artworkSize + 12.dp, bottom = 6.dp)
                 )
             }
         }
@@ -536,7 +591,7 @@ internal fun PlaylistHeroTitleAndPlayButton(
                 }
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         Surface(
             onClick = onPlayAll,
@@ -570,28 +625,208 @@ internal fun PlaylistHeroTitleAndPlayButton(
     }
 }
 
-/** 底部局部实时模糊覆盖层（仅覆盖底部 32% 高度，Android 12+ 启用）。 */
+/**
+ * 海报墙底部向外延伸的三档渐进模糊与五次平滑融色层：
+ * - 从海报底缘上方 32dp 开始以 6dp → 14dp → 22dp 连续级联虚化，平滑过渡零突兀、无泛光；
+ * - 色彩按五次平滑曲线向下方延展融入背景色，上/左/右不外延。
+ */
 @Composable
-private fun BottomBackdropBlurOverlay(
+private fun DownwardBlurExtensionOverlay(
     backdrop: Backdrop,
+    maskColor: Color,
+    extensionHeight: Dp,
+    enableBlur: Boolean,
     modifier: Modifier = Modifier
 ) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val seamOverlap = 32.dp
+    val totalHeight = extensionHeight + seamOverlap
+    val seamFraction = (seamOverlap / totalHeight).coerceIn(0.12f, 0.30f)
+
+    // 三档轻→中→深级联模糊，拉宽过渡带避免从清晰突变到重模糊产生泛光与断层
+    val shallowBlurMask = remember(seamFraction) {
+        buildQuinticAlphaMaskBrush(startPos = 0f, endPos = (seamFraction + 0.02f).coerceAtMost(0.32f))
+    }
+    val mediumBlurMask = remember(seamFraction) {
+        buildQuinticAlphaMaskBrush(
+            startPos = (seamFraction * 0.5f).coerceAtLeast(0f),
+            endPos = (seamFraction + 0.14f).coerceAtMost(0.45f)
+        )
+    }
+    val deepBlurMask = remember(seamFraction) {
+        buildQuinticAlphaMaskBrush(
+            startPos = (seamFraction + 0.02f).coerceAtMost(0.35f),
+            endPos = (seamFraction + 0.36f).coerceAtMost(0.72f)
+        )
+    }
+    val colorFadeBrush = remember(maskColor, seamFraction) {
+        buildQuinticDownwardScrimBrush(
+            targetColor = maskColor,
+            startPos = (seamFraction * 0.5f).coerceAtLeast(0f),
+            endPos = 0.96f
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .fillMaxHeight(BottomEdgeBlurHeightFraction)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                drawRect(brush = BottomEdgeBlurMaskLocal, blendMode = BlendMode.DstIn)
-            }
-            .drawPlainBackdrop(
-                backdrop = backdrop,
-                shape = { RectangleShape },
-                effects = { blur(10.dp.toPx(), TileMode.Clamp) } // 底部边缘模糊半径
+            .height(totalHeight)
+    ) {
+        if (enableBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(brush = shallowBlurMask, blendMode = BlendMode.DstIn)
+                    }
+                    .drawPlainBackdrop(
+                        backdrop = backdrop,
+                        shape = { RectangleShape },
+                        effects = { blur(6.dp.toPx(), TileMode.Clamp) }
+                    )
             )
-    )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(brush = mediumBlurMask, blendMode = BlendMode.DstIn)
+                    }
+                    .drawPlainBackdrop(
+                        backdrop = backdrop,
+                        shape = { RectangleShape },
+                        effects = { blur(14.dp.toPx(), TileMode.Clamp) }
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(brush = deepBlurMask, blendMode = BlendMode.DstIn)
+                    }
+                    .drawPlainBackdrop(
+                        backdrop = backdrop,
+                        shape = { RectangleShape },
+                        effects = { blur(22.dp.toPx(), TileMode.Clamp) }
+                    )
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(brush = colorFadeBrush)
+        )
+    }
+}
+
+private fun buildQuinticAlphaMaskBrush(startPos: Float, endPos: Float): Brush {
+    val steps = 10
+    val stops = Array(steps + 2) { idx ->
+        when (idx) {
+            0 -> 0f to Color.Transparent
+            steps + 1 -> 1f to Color.Black
+            else -> {
+                val t = (idx - 1).toFloat() / (steps - 1).toFloat()
+                val eased = t * t * t * (t * (t * 6f - 15f) + 10f)
+                val pos = startPos + (endPos - startPos) * t
+                pos to Color.Black.copy(alpha = eased)
+            }
+        }
+    }
+    return Brush.verticalGradient(colorStops = stops)
+}
+
+private fun buildQuinticDownwardScrimBrush(targetColor: Color, startPos: Float, endPos: Float): Brush {
+    val steps = 12
+    val stops = Array(steps + 2) { idx ->
+        when (idx) {
+            0 -> 0f to Color.Transparent
+            steps + 1 -> 1f to targetColor
+            else -> {
+                val t = (idx - 1).toFloat() / (steps - 1).toFloat()
+                val eased = t * t * t * (t * (t * 6f - 15f) + 10f)
+                val pos = startPos + (endPos - startPos) * t
+                pos to targetColor.copy(alpha = eased)
+            }
+        }
+    }
+    return Brush.verticalGradient(colorStops = stops)
+}
+
+/** 静态海报墙底部的垂直镜像外延素材带（第 4 行上下翻转 + 第 3 行补足高度，无网格线，供向下渐进模糊层采样）。 */
+@Composable
+private fun PosterGridMirroredExtensionStrip(
+    covers: List<String>,
+    dominantDarkColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val row4Urls = remember(covers) {
+        List(4) { col ->
+            val idx = 12 + col
+            if (covers.isNotEmpty()) covers[idx % covers.size].toCoverThumbnailUrl(180) else null
+        }
+    }
+    val row3Urls = remember(covers) {
+        List(4) { col ->
+            val idx = 8 + col
+            if (covers.isNotEmpty()) covers[idx % covers.size].toCoverThumbnailUrl(180) else null
+        }
+    }
+
+    Box(modifier = modifier.clipToBounds()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // 第 4 行垂直镜像，紧贴网格底缘实现四列像素级色彩无缝续接
+            Row(modifier = Modifier.fillMaxWidth()) {
+                row4Urls.forEach { url ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .background(dominantDarkColor.copy(alpha = 0.25f))
+                    ) {
+                        if (!url.isNullOrBlank()) {
+                            AsyncImage(
+                                model = url,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    // 微微放大裁去封面自带的 1~2px 白边，避免镜像衔接时放大成横白线
+                                    .graphicsLayer {
+                                        scaleX = 1.06f
+                                        scaleY = -1.08f
+                                    },
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                    }
+                }
+            }
+            // 窄屏下当单行高小于外延高度时，用第 3 行自然补齐底部区域
+            Row(modifier = Modifier.fillMaxWidth()) {
+                row3Urls.forEach { url ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .background(dominantDarkColor.copy(alpha = 0.25f))
+                    ) {
+                        if (!url.isNullOrBlank()) {
+                            AsyncImage(
+                                model = url,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** 顶部状态栏与操作按钮区域的半透明暗角保护遮罩。 */
@@ -696,19 +931,15 @@ private fun PosterCoverGrid(
                             .background(dominantDarkColor.copy(alpha = 0.20f))
                             .drawWithContent {
                                 drawContent()
-                                // 列间 1dp 竖向分割线（前 3 列右侧绘制；第 4 行底部截断 24dp 避免遮罩外露出线头）
+                                // 列间 1dp 竖向分割线（前 3 列右侧通高绘制，由外层底缘羽化与渐进模糊自然柔化收尾）
                                 if (colIndex < 3) {
                                     val strokePx = 1.dp.toPx()
-                                    val bottomCutoff = if (rowIndex == 3) 24.dp.toPx() else 0f
-                                    val lineBottom = (size.height - bottomCutoff).coerceAtLeast(0f)
-                                    if (lineBottom > 0f) {
-                                        drawLine(
-                                            color = gridLineColor,
-                                            start = Offset(size.width - strokePx / 2, 0f),
-                                            end = Offset(size.width - strokePx / 2, lineBottom),
-                                            strokeWidth = strokePx
-                                        )
-                                    }
+                                    drawLine(
+                                        color = gridLineColor,
+                                        start = Offset(size.width - strokePx / 2, 0f),
+                                        end = Offset(size.width - strokePx / 2, size.height),
+                                        strokeWidth = strokePx
+                                    )
                                 }
                             }
                     ) {

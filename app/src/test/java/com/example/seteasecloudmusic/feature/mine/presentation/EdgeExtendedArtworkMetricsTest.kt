@@ -50,4 +50,16 @@ class EdgeExtendedArtworkMetricsTest {
         assertEquals(tabletPortrait.leftSpread, tabletPortrait.rightSpread)
         assertTrue(tabletPortrait.leftSpread >= 160.dp)
     }
+
+    @Test fun phonePortraitMetricsSpanFullWidthAndExtendBottomOnly() {
+        val phonePortrait = computePhonePortraitFullCoverMetrics(containerWidth = 393.dp)
+        assertEquals(393.dp, phonePortrait.artworkSize)
+        assertEquals(0.dp, phonePortrait.artworkLeft)
+        assertEquals(0.dp, phonePortrait.artworkTop)
+        assertFalse(phonePortrait.extendLeft)
+        assertFalse(phonePortrait.extendRight)
+        assertFalse(phonePortrait.extendTop)
+        assertTrue(phonePortrait.extendBottom)
+        assertEquals(136.dp, phonePortrait.bottomSpread)
+    }
 }

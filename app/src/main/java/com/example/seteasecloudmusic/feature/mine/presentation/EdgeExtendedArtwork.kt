@@ -100,7 +100,7 @@ internal fun computeSplitFullCoverMetrics(
 internal fun computePortraitWideFullCoverMetrics(
     containerWidth: Dp,
     artworkSize: Dp = 528.dp,
-    bottomExtensionHeight: Dp = 172.dp
+    bottomExtensionHeight: Dp = 148.dp
 ): ExtendedArtworkMetrics {
     val clampedArtwork = minOf(artworkSize, (containerWidth - 64.dp).coerceAtLeast(300.dp))
     val sideSpace = ((containerWidth - clampedArtwork) / 2f).coerceAtLeast(0.dp)
@@ -116,9 +116,24 @@ internal fun computePortraitWideFullCoverMetrics(
         extendBottom = true,
         leftSpread = wideSideSpread,
         rightSpread = wideSideSpread,
-        bottomSpread = bottomExtensionHeight.coerceAtLeast(160.dp)
+        bottomSpread = bottomExtensionHeight.coerceAtLeast(136.dp)
     )
 }
+
+/** 计算手机竖屏全宽模式下全屏封面的外延几何（1:1 顶格全宽原图，仅向下无损延展柔和氛围至标题与播放键区）。 */
+internal fun computePhonePortraitFullCoverMetrics(
+    containerWidth: Dp,
+    bottomExtensionHeight: Dp = 136.dp
+): ExtendedArtworkMetrics = ExtendedArtworkMetrics(
+    artworkLeft = 0.dp,
+    artworkTop = 0.dp,
+    artworkSize = containerWidth.coerceAtLeast(240.dp),
+    extendLeft = false,
+    extendTop = false,
+    extendRight = false,
+    extendBottom = true,
+    bottomSpread = bottomExtensionHeight.coerceAtLeast(120.dp)
+)
 
 /**
  * 镜像扩边并预模糊后的双档外延纹理（[softBlur] 像素严格对齐原图且四周各含 50% 镜像扩边，
