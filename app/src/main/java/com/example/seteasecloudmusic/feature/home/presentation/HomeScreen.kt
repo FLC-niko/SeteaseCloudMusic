@@ -96,16 +96,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -286,6 +289,28 @@ internal fun HomeScreenContent(
                 Box(modifier = Modifier.fillMaxSize().layerBackdrop(homeBackdrop)) {
                     AmbientTopPinkBackground(baseColor = HomeBackground)
                 AdaptiveContent(modifier = Modifier.horizontalCutoutSafePadding()) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val homeMetrics = computeHomeLayoutMetrics(maxWidth, maxHeight)
+                val handleBigCardClick: (BigCardItem) -> Unit = { card ->
+                    when (card.type) {
+                        BigCardType.HEART_MODE,
+                        BigCardType.PRIVATE_DJ,
+                        BigCardType.SIMI_SONGS -> onCardPlayClick(card)
+                        else -> {
+                            val targetTracks = when (card.type) {
+                                BigCardType.DAILY_RECOMMEND -> uiState.tracks
+                                BigCardType.RADAR_PLAYLIST -> uiState.radarTracks
+                                BigCardType.NEW_SONG_RADAR -> if (uiState.newSongRadarTracks.isNotEmpty()) uiState.newSongRadarTracks else uiState.tracks
+                                BigCardType.HEART_MODE, BigCardType.PRIVATE_DJ, BigCardType.SIMI_SONGS -> emptyList()
+                            }
+                            if (targetTracks.isNotEmpty()) {
+                                onPosterWallClick(targetTracks, card.title, card.coverUrl)
+                            } else {
+                                onCardPlayClick(card)
+                            }
+                        }
+                    }
+                }
                 AppPullToRefresh(
                     isRefreshing = uiState.isLoading && uiState.tracks.isNotEmpty(),
                     onRefresh = onRefreshClick,
@@ -293,16 +318,16 @@ internal fun HomeScreenContent(
                     // 下拉指示器顶部偏移（状态栏高度 + 顶栏高度 56dp）
                     contentPadding = PaddingValues(top = statusBarHeight + 56.dp)
                 ) {
-                AdaptiveSectionColumn(
+                LazyColumn(
                     state = lazyListState,
                     modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                // 列表顶部内边距（状态栏高度 + 8dp 间距）
-                top = statusBarHeight + 8.dp,
-                bottom = bottomContentPadding
-            )
-        ) {
-            item(key = "large_page_title", fullSpan = true) {
+                    contentPadding = PaddingValues(
+                        // 列表顶部内边距（状态栏高度 + 8dp 间距）
+                        top = statusBarHeight + 8.dp,
+                        bottom = bottomContentPadding
+                    )
+                ) {
+            item(key = "large_page_title") {
                 Spacer(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -311,7 +336,7 @@ internal fun HomeScreenContent(
             }
 
             if (uiState.isLoading && uiState.tracks.isEmpty()) {
-                item(key = "home_top_loading", fullSpan = true) {
+                item(key = "home_top_loading") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -328,7 +353,7 @@ internal fun HomeScreenContent(
             }
 
             if (!uiState.errorMessage.isNullOrBlank()) {
-                item(key = "home_error_message", fullSpan = true) {
+                item(key = "home_error_message") {
                     Card(
                         cornerRadius = 16.dp,
                         colors = CardDefaults.defaultColors(color = colors.errorContainer),
@@ -365,69 +390,185 @@ internal fun HomeScreenContent(
                 }
             }
 
-            item(key = "daily_recommend_wall") {
-                DailyRecommendPosterWall(
-                    tracks = uiState.tracks,
-                    onClick = { onPosterWallClick(uiState.tracks, "每日推荐", uiState.tracks.firstOrNull()?.coverUrl) },
-                    isAnimating = isPosterWallAnimating,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                )
-            }
-
-            // 1. 中间区域：「根据你喜爱的歌曲推荐」—— 始终展示
-            item(key = "favorite_recommended_songs_section") {
-                FavoriteRecommendedSongsSection(
-                    title = uiState.favoriteSectionTitle,
-                    tracks = uiState.favoriteTracks,
-                    onTrackClick = onFavoriteTrackClick,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 18.dp)
-                )
-            }
-
-            // 2. 最下面区域：「推荐歌单」—— 始终展示
-            item(key = "big_card_playlists_section", fullSpan = true) {
-                BigCardPlaylistsSection(
-                    tracks = uiState.tracks,
-                    favoriteTracks = uiState.favoriteTracks,
-                    radarTracks = uiState.radarTracks,
-                    radarPlaylist = uiState.radarPlaylist,
-                    newSongRadarTracks = uiState.newSongRadarTracks,
-                    newSongRadarPlaylist = uiState.newSongRadarPlaylist,
-                    privateDjTracks = uiState.privateDjTracks,
-                    simiSongsTracks = uiState.simiSongsTracks,
-                    likedCoverUrl = uiState.likedMusicCoverUrl,
-                    privateDjCoverUrl = uiState.privateDjCoverUrl,
-                    onCardClick = { card ->
-                        when (card.type) {
-                            BigCardType.HEART_MODE,
-                            BigCardType.PRIVATE_DJ,
-                            BigCardType.SIMI_SONGS -> onCardPlayClick(card)
-                            else -> {
-                                val targetTracks = when (card.type) {
-                                    BigCardType.DAILY_RECOMMEND -> uiState.tracks
-                                    BigCardType.RADAR_PLAYLIST -> uiState.radarTracks
-                                    BigCardType.NEW_SONG_RADAR -> if (uiState.newSongRadarTracks.isNotEmpty()) uiState.newSongRadarTracks else uiState.tracks
-                                    BigCardType.HEART_MODE, BigCardType.PRIVATE_DJ, BigCardType.SIMI_SONGS -> emptyList()
-                                }
-                                if (targetTracks.isNotEmpty()) {
-                                    onPosterWallClick(targetTracks, card.title, card.coverUrl)
-                                } else {
-                                    onCardPlayClick(card)
+            when (homeMetrics.mode) {
+                HomeLayoutMode.TABLET_LANDSCAPE -> {
+                    item(key = "daily_recommend_wall") {
+                        HomeSyncedTwoColumnLayout(
+                            leftWidth = homeMetrics.leftPosterWidth,
+                            gap = homeMetrics.columnGap,
+                            startPadding = homeMetrics.horizontalMargin,
+                            leftTopOffset = homeMetrics.posterTopOffset,
+                            minHeight = homeMetrics.minSyncedPosterHeight,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp, bottom = 12.dp)
+                                .testTag("home_tablet_landscape_spread"),
+                            left = {
+                                DailyRecommendPosterWall(
+                                    tracks = uiState.tracks,
+                                    onClick = { onPosterWallClick(uiState.tracks, "每日推荐", uiState.tracks.firstOrNull()?.coverUrl) },
+                                    isAnimating = isPosterWallAnimating,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            },
+                            right = {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    FavoriteRecommendedSongsSection(
+                                        title = uiState.favoriteSectionTitle,
+                                        tracks = uiState.favoriteTracks,
+                                        onTrackClick = onFavoriteTrackClick,
+                                        startContentPadding = 0.dp,
+                                        endContentPadding = 44.dp,
+                                        coverSize = homeMetrics.favoriteCoverSize,
+                                        rowVerticalPadding = homeMetrics.favoriteRowVerticalPadding,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(modifier = Modifier.height(homeMetrics.rightSectionGap))
+                                    BigCardPlaylistsSection(
+                                        tracks = uiState.tracks,
+                                        favoriteTracks = uiState.favoriteTracks,
+                                        radarTracks = uiState.radarTracks,
+                                        radarPlaylist = uiState.radarPlaylist,
+                                        newSongRadarTracks = uiState.newSongRadarTracks,
+                                        newSongRadarPlaylist = uiState.newSongRadarPlaylist,
+                                        privateDjTracks = uiState.privateDjTracks,
+                                        simiSongsTracks = uiState.simiSongsTracks,
+                                        likedCoverUrl = uiState.likedMusicCoverUrl,
+                                        privateDjCoverUrl = uiState.privateDjCoverUrl,
+                                        onCardClick = handleBigCardClick,
+                                        onCardPlayClick = onCardPlayClick,
+                                        startContentPadding = 0.dp,
+                                        endContentPadding = homeMetrics.horizontalMargin,
+                                        cardWidth = homeMetrics.bigCardWidth,
+                                        cardHeight = homeMetrics.bigCardHeight,
+                                        cardSpacing = homeMetrics.bigCardSpacing,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                 }
                             }
+                        )
+                    }
+                }
+
+                HomeLayoutMode.PHONE_LANDSCAPE -> {
+                    item(key = "daily_recommend_wall") {
+                        HomeSyncedTwoColumnLayout(
+                            leftWidth = homeMetrics.leftPosterWidth,
+                            gap = homeMetrics.columnGap,
+                            startPadding = homeMetrics.horizontalMargin,
+                            leftTopOffset = homeMetrics.posterTopOffset,
+                            minHeight = homeMetrics.minSyncedPosterHeight,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp)
+                                .testTag("home_phone_landscape_top"),
+                            left = {
+                                DailyRecommendPosterWall(
+                                    tracks = uiState.tracks,
+                                    onClick = { onPosterWallClick(uiState.tracks, "每日推荐", uiState.tracks.firstOrNull()?.coverUrl) },
+                                    isAnimating = isPosterWallAnimating,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            },
+                            right = {
+                                FavoriteRecommendedSongsSection(
+                                    title = uiState.favoriteSectionTitle,
+                                    tracks = uiState.favoriteTracks,
+                                    onTrackClick = onFavoriteTrackClick,
+                                    startContentPadding = 0.dp,
+                                    endContentPadding = 44.dp,
+                                    coverSize = homeMetrics.favoriteCoverSize,
+                                    rowVerticalPadding = homeMetrics.favoriteRowVerticalPadding,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        )
+                    }
+
+                    item(key = "big_card_playlists_section") {
+                        BigCardPlaylistsSection(
+                            tracks = uiState.tracks,
+                            favoriteTracks = uiState.favoriteTracks,
+                            radarTracks = uiState.radarTracks,
+                            radarPlaylist = uiState.radarPlaylist,
+                            newSongRadarTracks = uiState.newSongRadarTracks,
+                            newSongRadarPlaylist = uiState.newSongRadarPlaylist,
+                            privateDjTracks = uiState.privateDjTracks,
+                            simiSongsTracks = uiState.simiSongsTracks,
+                            likedCoverUrl = uiState.likedMusicCoverUrl,
+                            privateDjCoverUrl = uiState.privateDjCoverUrl,
+                            onCardClick = handleBigCardClick,
+                            onCardPlayClick = onCardPlayClick,
+                            cardWidth = homeMetrics.bigCardWidth,
+                            cardHeight = homeMetrics.bigCardHeight,
+                            cardSpacing = homeMetrics.bigCardSpacing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 20.dp, bottom = 12.dp)
+                        )
+                    }
+                }
+
+                HomeLayoutMode.TABLET_PORTRAIT,
+                HomeLayoutMode.COMPACT_PORTRAIT -> {
+                    item(key = "daily_recommend_wall") {
+                        val posterSizingModifier = if (homeMetrics.mode == HomeLayoutMode.TABLET_PORTRAIT) {
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = homeMetrics.horizontalMargin, vertical = 10.dp)
+                                .height(homeMetrics.tabletPortraitBannerHeight)
+                                .testTag("home_tablet_portrait_banner")
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = homeMetrics.horizontalMargin, vertical = 10.dp)
+                                .aspectRatio(1.08f)
                         }
-                    },
-                    onCardPlayClick = onCardPlayClick,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 28.dp, bottom = 16.dp)
-                )
+                        DailyRecommendPosterWall(
+                            tracks = uiState.tracks,
+                            onClick = { onPosterWallClick(uiState.tracks, "每日推荐", uiState.tracks.firstOrNull()?.coverUrl) },
+                            isAnimating = isPosterWallAnimating,
+                            modifier = posterSizingModifier
+                        )
+                    }
+
+                    item(key = "favorite_recommended_songs_section") {
+                        FavoriteRecommendedSongsSection(
+                            title = uiState.favoriteSectionTitle,
+                            tracks = uiState.favoriteTracks,
+                            onTrackClick = onFavoriteTrackClick,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 18.dp)
+                        )
+                    }
+
+                    item(key = "big_card_playlists_section") {
+                        BigCardPlaylistsSection(
+                            tracks = uiState.tracks,
+                            favoriteTracks = uiState.favoriteTracks,
+                            radarTracks = uiState.radarTracks,
+                            radarPlaylist = uiState.radarPlaylist,
+                            newSongRadarTracks = uiState.newSongRadarTracks,
+                            newSongRadarPlaylist = uiState.newSongRadarPlaylist,
+                            privateDjTracks = uiState.privateDjTracks,
+                            simiSongsTracks = uiState.simiSongsTracks,
+                            likedCoverUrl = uiState.likedMusicCoverUrl,
+                            privateDjCoverUrl = uiState.privateDjCoverUrl,
+                            onCardClick = handleBigCardClick,
+                            onCardPlayClick = onCardPlayClick,
+                            cardWidth = homeMetrics.bigCardWidth,
+                            cardHeight = homeMetrics.bigCardHeight,
+                            cardSpacing = homeMetrics.bigCardSpacing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 28.dp, bottom = 16.dp)
+                        )
+                    }
+                }
             }
         }
+                }
                 }
 
         }
@@ -509,6 +650,7 @@ private fun HomeCollapsedTopBar(
         collapseFractionProvider = collapseFractionProvider,
         statusBarHeight = statusBarHeight,
         backdrop = backdrop,
+        contentMaxWidth = 1280.dp,
         modifier = modifier,
         trailingContent = {
             UserAvatarButton(
@@ -520,6 +662,57 @@ private fun HomeCollapsedTopBar(
             )
         }
     )
+}
+
+/**
+ * 首页左右同步等高双栏容器：先测量右栏真实内容高度（兼容内部 HorizontalPager / LazyRow，不触发 IntrinsicSize），
+ * 再按右栏高度精确同步左栏每日推荐海报墙，使其顶底光学齐平且不溢出。
+ */
+@Composable
+private fun HomeSyncedTwoColumnLayout(
+    leftWidth: Dp,
+    gap: Dp,
+    startPadding: Dp,
+    leftTopOffset: Dp,
+    minHeight: Dp,
+    modifier: Modifier = Modifier,
+    left: @Composable () -> Unit,
+    right: @Composable () -> Unit
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Box(Modifier.fillMaxSize()) { left() }
+            Box(Modifier.fillMaxWidth()) { right() }
+        }
+    ) { measurables, constraints ->
+        val totalWidth = constraints.maxWidth
+        val startPx = startPadding.roundToPx().coerceIn(0, totalWidth)
+        val gapPx = gap.roundToPx().coerceAtMost((totalWidth - startPx).coerceAtLeast(0))
+        val maxLeftPx = (totalWidth - startPx - gapPx).coerceAtLeast(0)
+        val leftPx = leftWidth.roundToPx().coerceIn(0, maxLeftPx)
+        val rightX = startPx + leftPx + gapPx
+        val rightPx = (totalWidth - rightX).coerceAtLeast(0)
+
+        val rightPlaceable = measurables[1].measure(
+            Constraints(
+                minWidth = rightPx,
+                maxWidth = rightPx,
+                minHeight = 0,
+                maxHeight = Constraints.Infinity
+            )
+        )
+
+        val totalHeight = maxOf(rightPlaceable.height, minHeight.roundToPx())
+        val topOffsetPx = leftTopOffset.roundToPx().coerceIn(0, (totalHeight - 1).coerceAtLeast(0))
+        val leftHeightPx = (totalHeight - topOffsetPx).coerceAtLeast(1)
+        val leftPlaceable = measurables[0].measure(Constraints.fixed(leftPx, leftHeightPx))
+
+        layout(totalWidth, totalHeight) {
+            leftPlaceable.placeRelative(startPx, topOffsetPx)
+            rightPlaceable.placeRelative(rightX, 0)
+        }
+    }
 }
 
 @Composable
@@ -536,10 +729,6 @@ private fun DailyRecommendPosterWall(
 
     Box(
         modifier = modifier
-            // 宽屏限高 380dp，避免海报墙纵向占比过大
-            .heightIn(max = if (LocalAdaptiveWindow.current.width >= 600.dp) 380.dp else Dp.Unspecified)
-            // 海报墙卡片宽高比
-            .aspectRatio(1.08f)
             .bouncyPressClickable(
                 state = pressState,
                 onClick = onClick
@@ -810,7 +999,11 @@ private fun FavoriteRecommendedSongsSection(
     title: String,
     tracks: List<Track>,
     onTrackClick: (Track) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    startContentPadding: Dp = 20.dp,
+    endContentPadding: Dp = 44.dp,
+    coverSize: Dp = 54.dp,
+    rowVerticalPadding: Dp = 8.dp
 ) {
     val displayTracks = if (tracks.isNotEmpty()) tracks else remember {
         listOf(
@@ -857,7 +1050,7 @@ private fun FavoriteRecommendedSongsSection(
             fontWeight = FontWeight.Bold,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 6.dp)
+                .padding(start = startContentPadding, end = 20.dp, top = 6.dp, bottom = 6.dp)
         )
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -872,7 +1065,7 @@ private fun FavoriteRecommendedSongsSection(
                 }
             },
             // 右侧预留 44dp 露出下一页边缘，列间距 16dp
-            contentPadding = PaddingValues(start = 20.dp, end = 44.dp),
+            contentPadding = PaddingValues(start = startContentPadding, end = endContentPadding),
             pageSpacing = 16.dp,
             modifier = Modifier.fillMaxWidth()
         ) { page ->
@@ -884,13 +1077,15 @@ private fun FavoriteRecommendedSongsSection(
                     SongRecommendRowItem(
                         track = track,
                         onClick = { onTrackClick(track) },
-                        onPlayClick = { onTrackClick(track) }
+                        onPlayClick = { onTrackClick(track) },
+                        coverSize = coverSize,
+                        verticalPadding = rowVerticalPadding
                     )
                     if (index < columnTracks.lastIndex) {
                         HorizontalDivider(
                             color = HomeDivider,
                             thickness = 0.5.dp,
-                            modifier = Modifier.padding(start = 66.dp, end = 4.dp)
+                            modifier = Modifier.padding(start = coverSize + 12.dp, end = 4.dp)
                         )
                     }
                 }
@@ -904,20 +1099,22 @@ private fun SongRecommendRowItem(
     track: Track,
     onClick: () -> Unit,
     onPlayClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    coverSize: Dp = 54.dp,
+    verticalPadding: Dp = 8.dp
 ) {
     val coverUrl = (track.coverUrl ?: track.album.coverUrl)?.takeIf { it.isNotBlank() }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
                 // 喜好推荐单曲缩略图尺寸与圆角
-                .size(54.dp)
+                .size(coverSize)
                 .squircleClip(8.dp)
                 .background(AppTheme.colors.placeholder),
             contentAlignment = Alignment.Center
@@ -1035,7 +1232,12 @@ private fun BigCardPlaylistsSection(
     privateDjCoverUrl: String?,
     onCardClick: (BigCardItem) -> Unit,
     onCardPlayClick: (BigCardItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    startContentPadding: Dp = 20.dp,
+    endContentPadding: Dp = 20.dp,
+    cardWidth: Dp = 160.dp,
+    cardHeight: Dp = 215.dp,
+    cardSpacing: Dp = 14.dp
 ) {
     val defaultRecommendCover = favoriteTracks.firstOrNull()?.coverUrl
         ?: tracks.firstOrNull()?.coverUrl
@@ -1119,14 +1321,14 @@ private fun BigCardPlaylistsSection(
             color = HomePrimary,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+            modifier = Modifier.padding(start = startContentPadding, end = endContentPadding, top = 6.dp, bottom = 6.dp)
         )
 
         Spacer(modifier = Modifier.height(8.dp))
 
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(start = startContentPadding, end = endContentPadding),
+            horizontalArrangement = Arrangement.spacedBy(cardSpacing),
             modifier = Modifier.fillMaxWidth()
         ) {
             items(cards, key = { it.type.name }) { card ->
@@ -1134,6 +1336,8 @@ private fun BigCardPlaylistsSection(
                     card = card,
                     onClick = { onCardClick(card) },
                     onPlayClick = { onCardPlayClick(card) },
+                    cardWidth = cardWidth,
+                    cardHeight = cardHeight,
                     modifier = Modifier
                 )
             }
@@ -1146,13 +1350,17 @@ private fun BigCardPlaylistItem(
     card: BigCardItem,
     onClick: () -> Unit,
     onPlayClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cardWidth: Dp = 160.dp,
+    cardHeight: Dp = 215.dp
 ) {
     if (card.type == BigCardType.SIMI_SONGS) {
         SimiSongsRoamStyleCard(
             card = card,
             onClick = onClick,
             onPlayClick = onPlayClick,
+            cardWidth = cardWidth,
+            cardHeight = cardHeight,
             modifier = modifier
         )
         return
@@ -1189,8 +1397,8 @@ private fun BigCardPlaylistItem(
     Box(
         modifier = modifier
             // 推荐歌单大卡片宽高与超椭圆圆角
-            .width(160.dp)
-            .height(215.dp)
+            .width(cardWidth)
+            .height(cardHeight)
             .bouncyClickable(
                 pressedScale = BouncyClickableDefaults.CardPressedScale,
                 onClick = onClick
@@ -1243,7 +1451,7 @@ private fun BigCardPlaylistItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = if (cardHeight < 205.dp) 12.dp else 14.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -1298,7 +1506,9 @@ private fun SimiSongsRoamStyleCard(
     card: BigCardItem,
     onClick: () -> Unit,
     onPlayClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cardWidth: Dp = 160.dp,
+    cardHeight: Dp = 215.dp
 ) {
     val context = LocalContext.current
     val leadTrack = card.previewTracks.firstOrNull()
@@ -1330,8 +1540,8 @@ private fun SimiSongsRoamStyleCard(
     Box(
         modifier = modifier
             // 卡片尺寸、超椭圆圆角与描边宽度
-            .width(160.dp)
-            .height(215.dp)
+            .width(cardWidth)
+            .height(cardHeight)
             .bouncyClickable(
                 pressedScale = BouncyClickableDefaults.CardPressedScale,
                 onClick = onClick

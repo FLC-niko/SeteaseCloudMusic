@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -78,6 +79,7 @@ fun AppleMusicMorphingTopBar(
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = null,
     expandedTopOffset: Dp = AppleMusicTopBarDefaults.ExpandedTopOffset,
+    contentMaxWidth: Dp = Dp.Unspecified,
     trailingContent: (@Composable () -> Unit)? = null
 ) {
     val density = LocalDensity.current
@@ -103,8 +105,16 @@ fun AppleMusicMorphingTopBar(
 
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .align(Alignment.TopCenter)
                 .horizontalCutoutSafePadding()
+                .then(
+                    if (contentMaxWidth != Dp.Unspecified) {
+                        Modifier.widthIn(max = contentMaxWidth)
+                    } else {
+                        Modifier
+                    }
+                )
+                .fillMaxWidth()
                 .padding(top = statusBarHeight)
                 .offset {
                     val f = collapseFractionProvider().coerceIn(0f, 1f)
@@ -399,6 +409,7 @@ fun AppleMusicCollapsedTopBar(
     showBackButton: Boolean = false,
     onBackClick: (() -> Unit)? = null,
     isDark: Boolean = AppTheme.isDark,
+    contentMaxWidth: Dp = Dp.Unspecified,
     trailingContent: (@Composable () -> Unit)? = null
 ) {
     // 模糊背景淡入阈值：有返回按钮时 0..0.45 淡入，无返回按钮时 0.16..0.70 淡入
@@ -432,8 +443,16 @@ fun AppleMusicCollapsedTopBar(
         // 导航栏内容区域（状态栏高度之下，水平避让挖孔/摄像头）
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .align(Alignment.TopCenter)
                 .horizontalCutoutSafePadding()
+                .then(
+                    if (contentMaxWidth != Dp.Unspecified) {
+                        Modifier.widthIn(max = contentMaxWidth)
+                    } else {
+                        Modifier
+                    }
+                )
+                .fillMaxWidth()
                 .padding(top = statusBarHeight)
                 .height(52.dp)
                 .padding(horizontal = 20.dp),

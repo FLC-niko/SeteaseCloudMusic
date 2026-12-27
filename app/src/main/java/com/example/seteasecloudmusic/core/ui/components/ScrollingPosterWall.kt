@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -38,9 +40,47 @@ import coil.request.ImageRequest
 import com.example.seteasecloudmusic.core.common.toCoverThumbnailUrl
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
+import kotlin.math.ceil
 
 private val PosterCellFallbackColor = Color(0xFF26262E)
 private const val PosterCellThumbPx = 280 // 海报墙单元格缩略图采样尺寸（px）
+
+/** 旋转 30° 动态海报墙的几何网格参数，保证在任意纵长/正方形/宽幅横屏比例下均无四角露底。 */
+@Immutable
+internal data class PosterWallGridMetrics(
+    val colWidth: Dp,
+    val colCount: Int,
+    val totalRepetitions: Int
+)
+
+internal fun computePosterWallGridMetrics(
+    width: Dp,
+    height: Dp,
+    cycleCount: Int
+): PosterWallGridMetrics {
+    val safeW = width.value.coerceAtLeast(1f)
+    val safeH = height.value.coerceAtLeast(1f)
+    val safeCycle = cycleCount.coerceAtLeast(1)
+
+    val shortSide = minOf(safeW, safeH)
+    val colWidthVal = (shortSide * 0.42f).coerceIn(96f, 168f)
+
+    // 30° 旋转外接包围盒：cos(30°) ≈ 0.8660254，sin(30°) = 0.5；额外留 0.5 列宽安全余量
+    val requiredWidth = safeW * 0.8660254f + safeH * 0.5f + colWidthVal * 0.5f
+    val rawCols = ceil(requiredWidth / colWidthVal).toInt().coerceAtLeast(5)
+    val colCount = if (rawCols % 2 == 0) rawCols + 1 else rawCols
+
+    val cycleHeightVal = colWidthVal * safeCycle
+    val requiredHeight = safeW * 0.5f + safeH * 0.8660254f + colWidthVal * 0.5f
+    // 奇偶列在 1 个周期内反向平移，需在中心对称可视区外多预留 2 个周期避免顶部/底部露空
+    val totalRepetitions = (ceil(requiredHeight / cycleHeightVal).toInt() + 2).coerceAtLeast(3)
+
+    return PosterWallGridMetrics(
+        colWidth = colWidthVal.dp,
+        colCount = colCount,
+        totalRepetitions = totalRepetitions
+    )
+}
 
 /**
  * 倾斜交替滚动的封面海报墙，支持页面不可见、退后台或按压卡片时暂停帧回调（零重组）。
@@ -93,41 +133,39 @@ fun ScrollingPosterWall(
     ) {
         val context = LocalContext.current
         val density = LocalDensity.current
-        val distinctCovers = remember(covers) { covers.distinct() }
+        // 限制去重封面池最多 20 张，确保多列宽幅海报墙复用同一批 Painter、不增加解码开销
+        val distinctCovers = remember(covers) { covers.distinct().take(20) }
 
-        // 单列宽度占卡片宽度的 38%，共 5 列以覆盖旋转后的视口
-        val colWidth = maxWidth * 0.38f
-        val colCount = 5
-
-        // 单列周期限制 4~5 张封面以控制并发图片解码数量；
-        // 保留 3 组重复循环：奇数列初始向上偏移 1 周期，2 组循环会在 30° 旋转后于底部暴露空白区域
+        // 单列周期限制 4~5 张封面以控制并发图片解码数量
         val cycleCount = remember(distinctCovers) {
             maxOf(distinctCovers.size / 3, 4).coerceAtMost(5)
         }
+
+        // 按短边比例决定单格尺寸，并按 30° 旋转外接包围盒自适应列数与垂直循环组数，
+        // 避免平板竖屏宽幅横条格子过大，或平板横屏纵幅海报墙四角露底
+        val gridMetrics = computePosterWallGridMetrics(
+            width = maxWidth,
+            height = maxHeight,
+            cycleCount = cycleCount
+        )
+        val colWidth = gridMetrics.colWidth
+        val colCount = gridMetrics.colCount
+        val totalRepetitions = gridMetrics.totalRepetitions
+
         val cycleHeight = colWidth * cycleCount
         val cycleHeightPx = with(density) { cycleHeight.toPx() }
 
-        // 重复 3 组循环，确保旋转与偏移后仍能覆盖完整视口
-        val totalRepetitions = 3
         val totalRows = cycleCount * totalRepetitions
         val canvasWidth = colWidth * colCount
         val canvasHeight = colWidth * totalRows
 
-        val columnUrlsList = remember(distinctCovers, cycleCount) {
+        val columnUrlsList = remember(distinctCovers, cycleCount, colCount) {
             List(colCount) { colIndex ->
                 if (distinctCovers.isEmpty()) emptyList()
                 else {
                     val count = distinctCovers.size
                     List(cycleCount) { i ->
-                        val index = if (colIndex in 1..3) {
-                            // 中间三列（colIndex 1、2、3）：均分所有去重封面，互不重复
-                            val midIndex = colIndex - 1
-                            (midIndex * cycleCount + i) % count
-                        } else {
-                            // 边上两列（colIndex 0、4）：重新均分到这两列
-                            val outerIndex = if (colIndex == 0) 0 else 1
-                            (outerIndex * (count / 2) + i) % count
-                        }
+                        val index = (colIndex * cycleCount + i) % count
                         distinctCovers[index].toCoverThumbnailUrl(PosterCellThumbPx)
                     }
                 }
