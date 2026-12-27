@@ -64,6 +64,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -309,6 +310,7 @@ fun SearchScreenContent(
             .background(PageBackground)
     ) {
         val window = LocalAdaptiveWindow.current
+        val searchMetrics = computeSearchLayoutMetrics(maxWidth, maxHeight)
         val split = window.showDetailAlongside(uiState.activePlaylistDetail != null, maxWidth, maxHeight)
 
         val feedContent: @Composable () -> Unit = {
@@ -327,35 +329,70 @@ fun SearchScreenContent(
                     when {
                         // 1. 用户尚未输入：展示空白状态（顶部搜索历史 + 底部热搜列表）
                         uiState.query.isEmpty() -> {
-                            InitialSearchPage(
-                                history = uiState.searchHistory,
-                                hotSearches = uiState.hotSearches,
-                                isHotSearchLoading = uiState.isHotSearchLoading,
-                                topContentPadding = topContentPadding,
-                                bottomContentPadding = bottomContentPadding,
-                                onHistoryClick = { handleSelect { onHistoryClick(it) } },
-                                onClearHistory = onClearHistory,
-                                onRemoveHistory = onRemoveHistory,
-                                onHotSearchClick = { handleSelect { onHotSearchClick(it) } },
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            if (searchMetrics.singleColumnMaxWidth != Dp.Unspecified) {
+                                AdaptiveContent(maxWidth = searchMetrics.singleColumnMaxWidth) {
+                                    InitialSearchPage(
+                                        history = uiState.searchHistory,
+                                        hotSearches = uiState.hotSearches,
+                                        isHotSearchLoading = uiState.isHotSearchLoading,
+                                        topContentPadding = topContentPadding,
+                                        bottomContentPadding = bottomContentPadding,
+                                        onHistoryClick = { handleSelect { onHistoryClick(it) } },
+                                        onClearHistory = onClearHistory,
+                                        onRemoveHistory = onRemoveHistory,
+                                        onHotSearchClick = { handleSelect { onHotSearchClick(it) } },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            } else {
+                                InitialSearchPage(
+                                    history = uiState.searchHistory,
+                                    hotSearches = uiState.hotSearches,
+                                    isHotSearchLoading = uiState.isHotSearchLoading,
+                                    topContentPadding = topContentPadding,
+                                    bottomContentPadding = bottomContentPadding,
+                                    onHistoryClick = { handleSelect { onHistoryClick(it) } },
+                                    onClearHistory = onClearHistory,
+                                    onRemoveHistory = onRemoveHistory,
+                                    onHotSearchClick = { handleSelect { onHotSearchClick(it) } },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
 
                         // 2. 用户开始输入但尚未提交正式搜索：即时展示联想搜索建议
                         !uiState.isSearchSubmitted -> {
-                            SearchSuggestionsSection(
-                                query = uiState.query,
-                                suggestions = uiState.suggestions,
-                                isLoading = uiState.isSuggestionLoading,
-                                topContentPadding = topContentPadding,
-                                bottomContentPadding = bottomContentPadding,
-                                onSearchSubmit = { handleSelect { onSearchSubmit() } },
-                                onSuggestionClick = { handleSelect { onSuggestionClick(it) } },
-                                onTrackClick = onTrackClick,
-                                onTrackMoreClick = { track -> handleSelect { selectedTrackForAction = track } },
-                                onArtistClick = { id, name, cover -> handleSelect { onArtistClick(id, name, cover) } },
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            if (searchMetrics.singleColumnMaxWidth != Dp.Unspecified) {
+                                AdaptiveContent(maxWidth = searchMetrics.singleColumnMaxWidth) {
+                                    SearchSuggestionsSection(
+                                        query = uiState.query,
+                                        suggestions = uiState.suggestions,
+                                        isLoading = uiState.isSuggestionLoading,
+                                        topContentPadding = topContentPadding,
+                                        bottomContentPadding = bottomContentPadding,
+                                        onSearchSubmit = { handleSelect { onSearchSubmit() } },
+                                        onSuggestionClick = { handleSelect { onSuggestionClick(it) } },
+                                        onTrackClick = onTrackClick,
+                                        onTrackMoreClick = { track -> handleSelect { selectedTrackForAction = track } },
+                                        onArtistClick = { id, name, cover -> handleSelect { onArtistClick(id, name, cover) } },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            } else {
+                                SearchSuggestionsSection(
+                                    query = uiState.query,
+                                    suggestions = uiState.suggestions,
+                                    isLoading = uiState.isSuggestionLoading,
+                                    topContentPadding = topContentPadding,
+                                    bottomContentPadding = bottomContentPadding,
+                                    onSearchSubmit = { handleSelect { onSearchSubmit() } },
+                                    onSuggestionClick = { handleSelect { onSuggestionClick(it) } },
+                                    onTrackClick = onTrackClick,
+                                    onTrackMoreClick = { track -> handleSelect { selectedTrackForAction = track } },
+                                    onArtistClick = { id, name, cover -> handleSelect { onArtistClick(id, name, cover) } },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
 
                         // 3. 用户提交搜索后：展示搜索结果（顶部分类标签浮于模糊区之上）
@@ -434,8 +471,15 @@ fun SearchScreenContent(
                         onSelect = { selectedTab = it },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .fillMaxWidth()
                             .horizontalCutoutSafePadding()
+                            .then(
+                                if (searchMetrics.tabsMaxWidth != Dp.Unspecified) {
+                                    Modifier.widthIn(max = searchMetrics.tabsMaxWidth)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .fillMaxWidth()
                             .padding(top = topContentPadding + 4.dp, start = 16.dp, end = 16.dp) // 分类标签栏外边距
                     )
                 }
@@ -628,7 +672,8 @@ private fun SearchResultsList(
             }
     }
     BoxWithConstraints(modifier) {
-        // 宽屏网格阈值：容器宽度 >= 500.dp 时艺人/专辑/歌单切换为网格卡片展示
+        val metrics = computeSearchLayoutMetrics(maxWidth, maxHeight)
+        // 宽屏网格阈值：容器宽度 >= 500.dp 时艺人/专辑/歌单分类切为网格卡片展示
         val useGrid = artworkGrid && maxWidth >= 500.dp
         var previousGrid by rememberSaveable { mutableStateOf(useGrid) }
         LaunchedEffect(useGrid) {
@@ -638,54 +683,267 @@ private fun SearchResultsList(
             }
             previousGrid = useGrid
         }
-        val mixedResults = items.any { it is SearchRowItem.Song } && items.any { it is SearchRowItem.Artist || it is SearchRowItem.Album || it is SearchRowItem.Playlist }
-        val resultsList: @Composable (List<SearchRowItem>) -> Unit = { results ->
+        val suggestions = remember(items) { items.filterIsInstance<SearchRowItem.Suggestion>() }
+        val songs = remember(items) { items.filterIsInstance<SearchRowItem.Song>() }
+        val entities = remember(items) {
+            items.filter { it is SearchRowItem.Artist || it is SearchRowItem.Album || it is SearchRowItem.Playlist }
+        }
+        val mixedResults = songs.isNotEmpty() && entities.isNotEmpty()
+        val resultsList: @Composable (List<SearchRowItem>, String?) -> Unit = { results, sectionTitle ->
             LazyColumn(
                 Modifier.fillMaxSize().verticalElasticOverscroll(),
                 state = listState,
                 contentPadding = PaddingValues(top = topContentPadding, bottom = bottomContentPadding)
             ) {
+                if (!sectionTitle.isNullOrBlank()) {
+                    item(key = "section_title_$sectionTitle") {
+                        SmallTitle(
+                            text = sectionTitle,
+                            textColor = SecondaryText,
+                            insideMargin = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+                        )
+                    }
+                }
                 items(results, key = { it.key }) { item ->
                     renderRow(item)
                     HorizontalDivider(Modifier.padding(start = 84.dp, end = 20.dp), color = DividerColor)
                 }
             }
         }
-        // 大屏双栏阈值：宽度 >= 660.dp、高度 >= 480.dp 且含混合结果时拆分为左卡片右列表
-        if (maxWidth >= 660.dp && maxHeight >= 480.dp && mixedResults && !artworkGrid) {
-            val leading = items.filterNot { it is SearchRowItem.Song }
-            val trailing = items.filterIsInstance<SearchRowItem.Song>()
-            AdaptiveTwoPane(Modifier.fillMaxSize(), primaryFraction = 0.42f, // 双栏模式下左侧卡片区宽度占比
-                primary = {
-                    LazyColumn(
-                        Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, top = topContentPadding + 16.dp, end = 16.dp, bottom = bottomContentPadding),
-                        verticalArrangement = Arrangement.spacedBy(16.dp) // 双栏左侧卡片垂直间距
-                    ) {
-                        items(leading, key = { it.key }) { item ->
-                            SearchArtworkCard(item, onRowClick, onArtistClick, onTrackClick, onAlbumClick, onPlaylistClick)
+
+        if (metrics.useTwoPaneBestResults && mixedResults && !artworkGrid) {
+            // 平板横屏 / 手机横屏最佳结果双栏：
+            // 左栏放紧凑相关搜索胶囊 + 艺人/专辑/歌单（平板 2 列小卡、手机横屏紧凑行），彻底告别无图巨型占位块；
+            // 右栏放单列歌曲列表。
+            AdaptiveContent(maxWidth = metrics.contentMaxWidth) {
+                AdaptiveTwoPane(
+                    Modifier
+                        .fillMaxSize()
+                        .testTag("search_two_pane_best"),
+                    primaryFraction = metrics.leftPaneFraction,
+                    gap = 20.dp,
+                    primary = {
+                        LazyColumn(
+                            Modifier
+                                .fillMaxSize()
+                                .verticalElasticOverscroll(),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                top = topContentPadding + 10.dp,
+                                end = 8.dp,
+                                bottom = bottomContentPadding
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            if (suggestions.isNotEmpty()) {
+                                item(key = "best_suggestions_chips") {
+                                    SearchSuggestionChipsBlock(
+                                        suggestions = suggestions,
+                                        onClick = onRowClick
+                                    )
+                                }
+                            }
+                            item(key = "best_entities_header") {
+                                SmallTitle(
+                                    text = "艺人、专辑与歌单",
+                                    textColor = SecondaryText,
+                                    insideMargin = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                            if (metrics.leftEntityGridColumns >= 2) {
+                                val rows = entities.chunked(2)
+                                items(rows, key = { row -> row.joinToString("_") { it.key } }) { rowItems ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        rowItems.forEach { entity ->
+                                            Box(Modifier.weight(1f)) {
+                                                SearchArtworkCard(
+                                                    item = entity,
+                                                    onQuery = onRowClick,
+                                                    onArtist = onArtistClick,
+                                                    onTrack = onTrackClick,
+                                                    onAlbum = onAlbumClick,
+                                                    onPlaylist = onPlaylistClick,
+                                                    cornerRadius = 14.dp,
+                                                    titleFontSizeSp = 14f
+                                                )
+                                            }
+                                        }
+                                        if (rowItems.size < 2) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(entities, key = { it.key }) { entity ->
+                                    renderRow(entity)
+                                    HorizontalDivider(
+                                        Modifier.padding(start = 80.dp, end = 8.dp),
+                                        color = DividerColor
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    secondary = { resultsList(songs, "歌曲") }
+                )
+            }
+        } else if (!metrics.useTwoPaneBestResults && mixedResults && !artworkGrid) {
+            // 平板竖屏与手机竖屏统一采用「相关搜索胶囊 → 艺人/专辑/歌单横滑小卡 → 歌曲列表」单栏布局
+            val portraitBestContent: @Composable () -> Unit = {
+                LazyColumn(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalElasticOverscroll()
+                        .testTag(
+                            if (metrics.mode == SearchLayoutMode.TABLET_PORTRAIT) {
+                                "search_tablet_portrait_best"
+                            } else {
+                                "search_compact_portrait_best"
+                            }
+                        ),
+                    state = listState,
+                    contentPadding = PaddingValues(top = topContentPadding + 8.dp, bottom = bottomContentPadding)
+                ) {
+                    if (suggestions.isNotEmpty()) {
+                        item(key = "portrait_suggestions_chips") {
+                            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                                SearchSuggestionChipsBlock(
+                                    suggestions = suggestions,
+                                    onClick = onRowClick
+                                )
+                            }
                         }
                     }
-                },
-                secondary = { resultsList(trailing) })
-        } else if (useGrid) {
-            LazyVerticalGrid(
-                GridCells.Adaptive(168.dp), // 网格卡片最小自适应列宽（dp，决定每行列数）
-                Modifier.fillMaxSize(),
-                state = gridState,
-                contentPadding = PaddingValues(start = 20.dp, top = topContentPadding + 20.dp, end = 20.dp, bottom = bottomContentPadding),
-                horizontalArrangement = Arrangement.spacedBy(20.dp), // 网格卡片水平间距
-                verticalArrangement = Arrangement.spacedBy(24.dp) // 网格卡片垂直间距
-            ) {
-                items(items, key = { it.key }) { item ->
-                    SearchArtworkCard(item, onRowClick, onArtistClick, onTrackClick, onAlbumClick, onPlaylistClick)
+                    item(key = "portrait_entities_header") {
+                        SmallTitle(
+                            text = "艺人、专辑与歌单",
+                            textColor = SecondaryText,
+                            insideMargin = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
+                        )
+                    }
+                    item(key = "portrait_entities_shelf") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (metrics.mode == SearchLayoutMode.COMPACT_PORTRAIT) 12.dp else 14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            items(entities, key = { it.key }) { entity ->
+                                Box(Modifier.width(metrics.portraitEntityShelfCardWidth)) {
+                                    SearchArtworkCard(
+                                        item = entity,
+                                        onQuery = onRowClick,
+                                        onArtist = onArtistClick,
+                                        onTrack = onTrackClick,
+                                        onAlbum = onAlbumClick,
+                                        onPlaylist = onPlaylistClick,
+                                        cornerRadius = 14.dp,
+                                        titleFontSizeSp = if (metrics.mode == SearchLayoutMode.COMPACT_PORTRAIT) 13.5f else 14f
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item(key = "portrait_songs_header") {
+                        SmallTitle(
+                            text = "歌曲",
+                            textColor = SecondaryText,
+                            insideMargin = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
+                        )
+                    }
+                    items(songs, key = { it.key }) { song ->
+                        renderRow(song)
+                        HorizontalDivider(Modifier.padding(start = 84.dp, end = 20.dp), color = DividerColor)
+                    }
                 }
             }
+            if (metrics.singleColumnMaxWidth != Dp.Unspecified) {
+                AdaptiveContent(maxWidth = metrics.singleColumnMaxWidth) { portraitBestContent() }
+            } else {
+                portraitBestContent()
+            }
+        } else if (useGrid) {
+            val gridContent: @Composable () -> Unit = {
+                LazyVerticalGrid(
+                    GridCells.Adaptive(metrics.gridMinCellWidth), // 网格卡片最小自适应列宽（dp，决定每行列数）
+                    Modifier.fillMaxSize(),
+                    state = gridState,
+                    contentPadding = PaddingValues(start = 20.dp, top = topContentPadding + 20.dp, end = 20.dp, bottom = bottomContentPadding),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp), // 网格卡片水平间距
+                    verticalArrangement = Arrangement.spacedBy(22.dp) // 网格卡片垂直间距
+                ) {
+                    items(items, key = { it.key }) { item ->
+                        SearchArtworkCard(item, onRowClick, onArtistClick, onTrackClick, onAlbumClick, onPlaylistClick)
+                    }
+                }
+            }
+            if (metrics.contentMaxWidth != Dp.Unspecified) {
+                AdaptiveContent(maxWidth = metrics.contentMaxWidth) { gridContent() }
+            } else {
+                gridContent()
+            }
+        } else if (metrics.singleColumnMaxWidth != Dp.Unspecified) {
+            AdaptiveContent(maxWidth = metrics.singleColumnMaxWidth) { resultsList(items, null) }
         } else {
-            AdaptiveContent(maxWidth = 900.dp) { resultsList(items) } // 窄/中屏单列最大内容宽度上限
+            resultsList(items, null)
         }
     }
 
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SearchSuggestionChipsBlock(
+    suggestions: List<SearchRowItem.Suggestion>,
+    onClick: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        SmallTitle(
+            text = "相关搜索",
+            textColor = SecondaryText,
+            insideMargin = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            suggestions.forEach { suggestion ->
+                Surface(
+                    color = AppTheme.colors.surfaceVariant,
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.bouncyClickable(
+                        pressedScale = BouncyClickableDefaults.CardPressedScale
+                    ) { onClick(suggestion.keyword) }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_nav_search),
+                            contentDescription = null,
+                            tint = SecondaryText,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = suggestion.keyword,
+                            fontSize = 13.sp,
+                            color = PrimaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -695,7 +953,9 @@ private fun SearchArtworkCard(
     onArtist: (Long, String, String?) -> Unit,
     onTrack: (Track) -> Unit,
     onAlbum: (SearchRowItem.Album) -> Unit,
-    onPlaylist: (SearchRowItem.Playlist) -> Unit
+    onPlaylist: (SearchRowItem.Playlist) -> Unit,
+    cornerRadius: Dp = 18.dp,
+    titleFontSizeSp: Float = 15.5f
 ) {
     val image: String?
     val title: String
@@ -715,24 +975,44 @@ private fun SearchArtworkCard(
                 pressedScale = BouncyClickableDefaults.CardPressedScale,
                 onClick = action
             )
-            .padding(4.dp)
+            .padding(2.dp)
     ) {
-        // 1:1 封面容器：艺人使用圆形裁剪，其余使用 20.dp 超椭圆圆角
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).then(if (item is SearchRowItem.Artist) Modifier.clip(CircleShape) else Modifier.squircleClip(20.dp)).background(AppTheme.colors.placeholder), contentAlignment = Alignment.Center) {
+        // 1:1 封面容器：艺人使用圆形裁剪，其余使用超椭圆圆角
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .then(if (item is SearchRowItem.Artist) Modifier.clip(CircleShape) else Modifier.squircleClip(cornerRadius))
+                .background(AppTheme.colors.placeholder),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 painter = painterResource(id = R.drawable.ic_nav_search),
                 contentDescription = null,
                 tint = SecondaryText,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(28.dp)
             )
             if (!image.isNullOrBlank()) {
                 AsyncImage(model = image, contentDescription = title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, color = PrimaryText)
-        Spacer(Modifier.height(4.dp))
-        Text(subtitle, fontSize = 13.sp, color = SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = title,
+            fontSize = titleFontSizeSp.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = PrimaryText
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = subtitle,
+            fontSize = 12.sp,
+            color = SecondaryText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
