@@ -39,6 +39,7 @@ import com.example.seteasecloudmusic.core.ui.components.BouncyClickableDefaults
 import com.example.seteasecloudmusic.core.ui.components.bouncyClickable
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -268,16 +270,17 @@ internal fun RadioScreenContent(
                 .layerBackdrop(radioBackdrop)
         ) {
             AmbientTopPinkBackground(baseColor = RadioBackground)
-        // 分区顶部间距：大屏（>= 800.dp）16.dp，手机 26.dp
-        val sectionTopPadding = if (LocalAdaptiveWindow.current.width >= 800.dp) 16.dp else 26.dp
         AdaptiveContent(modifier = Modifier.horizontalCutoutSafePadding()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val radioMetrics = computeRadioLayoutMetrics(maxWidth, maxHeight)
+        val sectionTopPadding = radioMetrics.sectionTopPadding
         AppPullToRefresh(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefreshClick,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = statusBarHeight + 56.dp) // 下拉指示器避让折叠顶栏高度
         ) {
-        AdaptiveSectionColumn(
+        LazyColumn(
             state = lazyListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
@@ -286,7 +289,7 @@ internal fun RadioScreenContent(
             )
         ) {
             // 大标题占位（实体标题与头像在顶部随滑动连续收缩）
-            item(key = "radio_large_title", fullSpan = true) {
+            item(key = "radio_large_title") {
                 Spacer(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -295,7 +298,7 @@ internal fun RadioScreenContent(
             }
 
             if (uiState.isLoading) {
-                item(key = "radio_loading", fullSpan = true) {
+                item(key = "radio_loading") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -312,7 +315,7 @@ internal fun RadioScreenContent(
             }
 
             if (!uiState.errorMessage.isNullOrBlank()) {
-                item(key = "radio_error", fullSpan = true) {
+                item(key = "radio_error") {
                     Card(
                         cornerRadius = 16.dp,
                         colors = CardDefaults.defaultColors(color = colors.errorContainer),
@@ -351,14 +354,15 @@ internal fun RadioScreenContent(
                 }
             }
 
-            // 1. 排行榜 (点击卡片打开歌单详情，点击右下角按钮直接播放)
+            // 1. 排行榜（宽屏与横屏使用左封面 + 右 Top 3 宽幅榜单卡，手机竖屏维持方形卡）
             if (uiState.toplists.isNotEmpty()) {
                 item(key = "section_toplist") {
                     ToplistSection(
                         items = uiState.toplists,
+                        metrics = radioMetrics,
                         onOpenDetail = { item -> onOpenPlaylistDetail(item.id, item.name, item.coverUrl) },
                         onPlayClick = onPlayToplist,
-                        modifier = Modifier.padding(top = if (LocalAdaptiveWindow.current.width >= 800.dp) 16.dp else 12.dp)
+                        modifier = Modifier.padding(top = radioMetrics.firstSectionTopPadding)
                     )
                 }
             }
@@ -370,6 +374,8 @@ internal fun RadioScreenContent(
                     RadarSection(
                         title = radarTitle,
                         items = uiState.radarPlaylists,
+                        cardSize = radioMetrics.squareCardSize,
+                        cardSpacing = radioMetrics.cardSpacing,
                         onOpenDetail = { item -> onOpenPlaylistDetail(item.id, item.title, item.coverUrl) },
                         onPlayClick = onPlayRadar,
                         modifier = Modifier.padding(top = sectionTopPadding)
@@ -382,6 +388,9 @@ internal fun RadioScreenContent(
                 item(key = "section_roam") {
                     RoamSection(
                         items = uiState.roamItems,
+                        cardWidth = radioMetrics.roamCardWidth,
+                        cardHeight = radioMetrics.roamCardHeight,
+                        cardSpacing = radioMetrics.cardSpacing,
                         onItemClick = onPlayRoam,
                         modifier = Modifier.padding(top = sectionTopPadding)
                     )
@@ -393,6 +402,9 @@ internal fun RadioScreenContent(
                 item(key = "section_singers") {
                     RecommendedSingersSection(
                         singers = uiState.recommendedSingers,
+                        avatarSize = radioMetrics.singerAvatarSize,
+                        itemWidth = radioMetrics.singerItemWidth,
+                        spacing = radioMetrics.singerSpacing,
                         onSingerClick = { artist ->
                             onArtistClick?.invoke(artist.id, artist.name, artist.avatarUrl)
                         },
@@ -406,6 +418,8 @@ internal fun RadioScreenContent(
                 item(key = "section_recommended_playlists") {
                     RecommendedPlaylistsSection(
                         items = uiState.recommendedPlaylists,
+                        cardSize = radioMetrics.squareCardSize,
+                        cardSpacing = radioMetrics.cardSpacing,
                         onOpenDetail = { item -> onOpenPlaylistDetail(item.id, item.title, item.coverUrl) },
                         onPlayClick = onPlayPlaylist,
                         modifier = Modifier.padding(top = sectionTopPadding)
@@ -418,6 +432,8 @@ internal fun RadioScreenContent(
                 item(key = "section_artist_hot") {
                     ArtistHotSection(
                         sectionData = uiState.artistHotSection,
+                        cardSize = radioMetrics.squareCardSize,
+                        cardSpacing = radioMetrics.cardSpacing,
                         onItemClick = onPlayArtistHot,
                         modifier = Modifier.padding(top = sectionTopPadding)
                     )
@@ -429,6 +445,8 @@ internal fun RadioScreenContent(
                 item(key = "section_trends") {
                     WeeklyTrendsSection(
                         items = uiState.trends,
+                        cardSize = radioMetrics.squareCardSize,
+                        cardSpacing = radioMetrics.cardSpacing,
                         onOpenDetail = { item -> onOpenPlaylistDetail(item.id, item.title, item.coverUrl) },
                         onPlayClick = onPlayTrend,
                         modifier = Modifier.padding(top = sectionTopPadding)
@@ -436,11 +454,12 @@ internal fun RadioScreenContent(
                 }
             }
 
-            // 8. 心情氛围 (点击卡片打开歌单详情，点击右下角按钮直接播放)
+            // 8. 心情氛围（宽屏与横屏切为多列宽格网格，手机竖屏维持横滑）
             if (uiState.moodPlaylists.isNotEmpty()) {
                 item(key = "section_mood") {
                     MoodSection(
                         items = uiState.moodPlaylists,
+                        metrics = radioMetrics,
                         onOpenDetail = { item -> onOpenPlaylistDetail(item.id, item.title, item.coverUrl) },
                         onPlayClick = onPlayMood,
                         modifier = Modifier.padding(top = sectionTopPadding)
@@ -453,6 +472,9 @@ internal fun RadioScreenContent(
                 item(key = "section_followed_artists") {
                     FollowedArtistSection(
                         sectionData = uiState.followedArtistSection,
+                        cardWidth = radioMetrics.followedCardWidth,
+                        cardHeight = radioMetrics.followedCardHeight,
+                        cardSpacing = radioMetrics.cardSpacing,
                         onItemClick = onPlayFollowedNewSong,
                         modifier = Modifier.padding(top = sectionTopPadding)
                     )
@@ -460,9 +482,10 @@ internal fun RadioScreenContent(
             }
 
             // 底部间距
-            item(key = "radio_bottom_spacer", fullSpan = true) {
+            item(key = "radio_bottom_spacer") {
                 Spacer(modifier = Modifier.height(20.dp))
             }
+        }
         }
         }
         }
@@ -474,6 +497,7 @@ internal fun RadioScreenContent(
             collapseFractionProvider = { collapseFractionState.value },
             statusBarHeight = statusBarHeight,
             backdrop = radioBackdrop,
+            contentMaxWidth = 1280.dp,
             modifier = Modifier.align(Alignment.TopCenter),
             trailingContent = {
                 UserAvatarButton(
@@ -641,10 +665,11 @@ private fun RadioCardTitle(
     )
 }
 
-// 1. 排行榜（热歌榜、飙升榜、新歌榜排序，双行固定高度对齐，点击卡片开详情）
+// 1. 排行榜（宽屏与横屏采用左封面 + 右 Top 3 宽幅榜单卡；手机竖屏维持经典方形卡）
 @Composable
 private fun ToplistSection(
     items: List<RadioToplistItem>,
+    metrics: RadioLayoutMetrics,
     onOpenDetail: (RadioToplistItem) -> Unit,
     onPlayClick: (RadioToplistItem) -> Unit,
     modifier: Modifier = Modifier
@@ -653,137 +678,407 @@ private fun ToplistSection(
         SectionHeader(title = "排行榜")
         Spacer(modifier = Modifier.height(8.dp))
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(RadioHorizontalCardSpacing)
+            contentPadding = PaddingValues(horizontal = metrics.horizontalMargin),
+            horizontalArrangement = Arrangement.spacedBy(metrics.cardSpacing),
+            modifier = Modifier.testTag(if (metrics.useWideToplistCard) "radio_toplist_wide_row" else "radio_toplist_compact_row")
         ) {
             itemsIndexed(
                 items = items,
                 key = { _, item -> item.id },
-                contentType = { _, _ -> "toplist_card" }
+                contentType = { _, _ -> if (metrics.useWideToplistCard) "toplist_wide_card" else "toplist_card" }
             ) { index, item ->
-                Column(
+                if (metrics.useWideToplistCard) {
+                    WideToplistCard(
+                        item = item,
+                        variant = index,
+                        cardWidth = metrics.toplistWideCardWidth,
+                        cardHeight = metrics.toplistWideCardHeight,
+                        onOpenDetail = { onOpenDetail(item) },
+                        onPlayClick = { onPlayClick(item) }
+                    )
+                } else {
+                    CompactToplistCard(
+                        item = item,
+                        variant = index,
+                        cardSize = metrics.squareCardSize,
+                        onOpenDetail = { onOpenDetail(item) },
+                        onPlayClick = { onPlayClick(item) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WideToplistCard(
+    item: RadioToplistItem,
+    variant: Int,
+    cardWidth: Dp,
+    cardHeight: Dp,
+    onOpenDetail: () -> Unit,
+    onPlayClick: () -> Unit
+) {
+    val isDark = AppTheme.isDark
+    val baseStart = item.gradientColors.getOrNull(0) ?: RadioAccent
+    val baseEnd = item.gradientColors.getOrNull(1) ?: shiftColorHsv(baseStart, hueDelta = 24f, satScale = 1.05f, valScale = 0.88f)
+    // 右侧歌名列主题配色：从左图双色渐变平滑延伸，浅色模式下柔和通透、深色模式下醇厚不脏
+    val panelStartColor = remember(baseStart, isDark) {
+        if (isDark) lerp(Color(0xFF1A1A20), baseStart, 0.30f)
+        else lerp(Color.White, baseStart, 0.19f)
+    }
+    val panelEndColor = remember(baseEnd, isDark) {
+        if (isDark) lerp(Color(0xFF14141A), baseEnd, 0.24f)
+        else lerp(Color.White, baseEnd, 0.13f)
+    }
+    val panelAccentText = remember(baseStart, isDark) {
+        if (isDark) shiftColorHsv(baseStart, hueDelta = 0f, satScale = 0.85f, valScale = 1.18f)
+        else shiftColorHsv(baseStart, hueDelta = 0f, satScale = 1.08f, valScale = 0.72f)
+    }
+    val panelTintBrush = remember(panelStartColor, panelEndColor) {
+        Brush.linearGradient(
+            colors = listOf(panelStartColor, panelEndColor),
+            start = Offset.Zero,
+            end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+        )
+    }
+    val borderColor = remember(baseStart, isDark) {
+        baseStart.copy(alpha = if (isDark) 0.30f else 0.22f)
+    }
+    val dividerColor = remember(baseStart, isDark) {
+        baseStart.copy(alpha = if (isDark) 0.20f else 0.15f)
+    }
+    val coverSize = cardHeight
+    val isCompactCard = cardHeight <= 146.dp
+
+    Box(
+        modifier = Modifier
+            .size(width = cardWidth, height = cardHeight)
+            .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
+                onOpenDetail()
+            }
+            .squircleClip(16.dp)
+            .background(panelTintBrush)
+            .drawWithCache {
+                val glowBrush = Brush.radialGradient(
+                    colors = listOf(
+                        baseEnd.copy(alpha = if (isDark) 0.24f else 0.16f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.92f, size.height * 0.88f),
+                    radius = (size.height * 0.95f).coerceAtLeast(1f)
+                )
+                onDrawBehind { drawRect(glowBrush) }
+            }
+            .squircleBorder(0.6.dp, borderColor, 16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(coverSize)
+                    .squircleClip(16.dp)
+            ) {
+                ToplistCoverArtwork(
+                    item = item,
+                    variant = variant,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                Text(
+                    text = "TOP",
+                    color = Color.White.copy(alpha = 0.94f),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.4.sp,
                     modifier = Modifier
-                        .width(RadioHorizontalCardWidth)
-                        .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
-                            onOpenDetail(item)
-                        }
+                        .align(Alignment.TopEnd)
+                        .padding(top = 9.dp, end = 9.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+
+                Text(
+                    text = item.name,
+                    color = Color.White,
+                    fontSize = if (isCompactCard) 19.sp else 22.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 10.dp)
+                )
+
+                RadioQuickPlayButton(
+                    onClick = onPlayClick,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 6.dp, bottom = 5.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(horizontal = 12.dp, vertical = if (isCompactCard) 10.dp else 13.dp)
+            ) {
+                // 顶部元信息行：左侧主题色 TOP 3 徽章 + 右侧播放量
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(RadioHorizontalCardWidth)
-                            .squircleClip(RadioCoverCornerRadius)
-                            .squircleBorder(0.5.dp, RadioCoverBorder, RadioCoverCornerRadius)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(baseStart.copy(alpha = if (isDark) 0.26f else 0.16f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        ToplistCoverArtwork(
-                            item = item,
-                            variant = index,
-                            modifier = Modifier.fillMaxSize()
-                        )
-
-                        RadioPlayCountBadge(
-                            playCount = item.playCount,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(start = 10.dp, top = 10.dp)
-                        )
-
-                        // 右上角迷你榜单标识（阶梯柱状图 + TOP）
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 9.dp, end = 9.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.16f))
-                                .border(0.5.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(999.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Canvas(modifier = Modifier.size(width = 10.dp, height = 9.dp)) {
-                                val barW = size.width * 0.24f
-                                val gap = size.width * 0.14f
-                                drawRoundRect(
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    topLeft = Offset(0f, size.height * 0.42f),
-                                    size = Size(barW, size.height * 0.58f),
-                                    cornerRadius = CornerRadius(2f, 2f)
-                                )
-                                drawRoundRect(
-                                    color = Color.White,
-                                    topLeft = Offset(barW + gap, 0f),
-                                    size = Size(barW, size.height),
-                                    cornerRadius = CornerRadius(2f, 2f)
-                                )
-                                drawRoundRect(
-                                    color = Color.White.copy(alpha = 0.78f),
-                                    topLeft = Offset((barW + gap) * 2f, size.height * 0.25f),
-                                    size = Size(barW, size.height * 0.75f),
-                                    cornerRadius = CornerRadius(2f, 2f)
-                                )
-                            }
-                            Text(
-                                text = "TOP",
-                                color = Color.White.copy(alpha = 0.94f),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.4.sp
-                            )
-                        }
-
-                        // 榜单名称
                         Text(
-                            text = item.name,
-                            color = Color.White,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 10.dp)
-                        )
-
-                        RadioQuickPlayButton(
-                            onClick = { onPlayClick(item) },
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 6.dp, bottom = 5.dp)
+                            text = "TOP 3",
+                            color = panelAccentText,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.4.sp,
+                            maxLines = 1
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
-                    // 固定高度 38dp，双行单曲展示，避免跨行折断凌乱
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(38.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        val firstSong = item.topSongs.firstOrNull()
-                        if (!firstSong.isNullOrBlank()) {
-                            RadioCardTitle(
-                                text = "1. $firstSong",
-                                maxLines = 1
+                    if (item.playCount != null && item.playCount > 0L) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_headphone),
+                                contentDescription = null,
+                                tint = panelAccentText.copy(alpha = 0.85f),
+                                modifier = Modifier.size(11.dp)
                             )
-                        }
-                        if (item.topSongs.size > 1) {
-                            val restSongs = item.topSongs
-                                .drop(1)
-                                .mapIndexed { index, song -> "${index + 2}. $song" }
-                                .joinToString("  ")
                             Text(
-                                text = restSongs,
-                                color = RadioTextSecondary,
-                                fontSize = 13.sp,
-                                lineHeight = 17.sp,
-                                fontWeight = FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = formatPlayCount(item.playCount),
+                                color = panelAccentText.copy(alpha = 0.90f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
                             )
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(if (isCompactCard) 6.dp else 9.dp))
+
+                val topThree = item.topSongs.take(3)
+                if (topThree.isEmpty()) {
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = "点击查看榜单",
+                            color = RadioTextSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        topThree.forEachIndexed { songIndex, song ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (songIndex == 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(panelAccentText),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "1",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                } else {
+                                    Text(
+                                        text = "${songIndex + 1}",
+                                        color = panelAccentText.copy(alpha = if (songIndex == 1) 0.78f else 0.56f),
+                                        fontSize = if (isCompactCard) 12.sp else 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.width(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+                                Text(
+                                    text = song,
+                                    color = RadioTextPrimary,
+                                    fontSize = if (isCompactCard) 13.sp else 14.sp,
+                                    fontWeight = if (songIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (songIndex < topThree.lastIndex) {
+                                HorizontalDivider(
+                                    color = dividerColor,
+                                    thickness = 0.5.dp,
+                                    modifier = Modifier.padding(start = 22.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactToplistCard(
+    item: RadioToplistItem,
+    variant: Int,
+    cardSize: Dp,
+    onOpenDetail: () -> Unit,
+    onPlayClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(cardSize)
+            .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
+                onOpenDetail()
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .size(cardSize)
+                .squircleClip(RadioCoverCornerRadius)
+                .squircleBorder(0.5.dp, RadioCoverBorder, RadioCoverCornerRadius)
+        ) {
+            ToplistCoverArtwork(
+                item = item,
+                variant = variant,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            RadioPlayCountBadge(
+                playCount = item.playCount,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 10.dp, top = 10.dp)
+            )
+
+            // 右上角迷你榜单标识（阶梯柱状图 + TOP）
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 9.dp, end = 9.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White.copy(alpha = 0.16f))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Canvas(modifier = Modifier.size(width = 10.dp, height = 9.dp)) {
+                    val barW = size.width * 0.24f
+                    val gap = size.width * 0.14f
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.85f),
+                        topLeft = Offset(0f, size.height * 0.42f),
+                        size = Size(barW, size.height * 0.58f),
+                        cornerRadius = CornerRadius(2f, 2f)
+                    )
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(barW + gap, 0f),
+                        size = Size(barW, size.height),
+                        cornerRadius = CornerRadius(2f, 2f)
+                    )
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.78f),
+                        topLeft = Offset((barW + gap) * 2f, size.height * 0.25f),
+                        size = Size(barW, size.height * 0.75f),
+                        cornerRadius = CornerRadius(2f, 2f)
+                    )
+                }
+                Text(
+                    text = "TOP",
+                    color = Color.White.copy(alpha = 0.94f),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.4.sp
+                )
+            }
+
+            // 榜单名称
+            Text(
+                text = item.name,
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 10.dp)
+            )
+
+            RadioQuickPlayButton(
+                onClick = onPlayClick,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 6.dp, bottom = 5.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        // 固定高度 38dp，双行单曲展示，避免跨行折断凌乱
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            val firstSong = item.topSongs.firstOrNull()
+            if (!firstSong.isNullOrBlank()) {
+                RadioCardTitle(
+                    text = "1. $firstSong",
+                    maxLines = 1
+                )
+            }
+            if (item.topSongs.size > 1) {
+                val restSongs = item.topSongs
+                    .drop(1)
+                    .mapIndexed { songIdx, song -> "${songIdx + 2}. $song" }
+                    .joinToString("  ")
+                Text(
+                    text = restSongs,
+                    color = RadioTextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -1000,6 +1295,8 @@ private fun shiftColorHsv(
 private fun RadarSection(
     title: String,
     items: List<RadioRadarItem>,
+    cardSize: Dp,
+    cardSpacing: Dp,
     onOpenDetail: (RadioRadarItem) -> Unit,
     onPlayClick: (RadioRadarItem) -> Unit,
     modifier: Modifier = Modifier
@@ -1009,19 +1306,19 @@ private fun RadarSection(
         Spacer(modifier = Modifier.height(8.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(RadioHorizontalCardSpacing)
+            horizontalArrangement = Arrangement.spacedBy(cardSpacing)
         ) {
             items(items, key = { it.id }, contentType = { "radar_card" }) { item ->
                 Column(
                     modifier = Modifier
-                        .width(RadioHorizontalCardWidth)
+                        .width(cardSize)
                         .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
                             onOpenDetail(item)
                         }
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(RadioHorizontalCardWidth)
+                            .size(cardSize)
                             .squircleClip(RadioCoverCornerRadius)
                             .background(Color(0xFF222222))
                             .squircleBorder(0.5.dp, RadioCoverBorder, RadioCoverCornerRadius)
@@ -1076,6 +1373,9 @@ private fun RadarSection(
 @Composable
 private fun RoamSection(
     items: List<RadioRoamItem>,
+    cardWidth: Dp,
+    cardHeight: Dp,
+    cardSpacing: Dp,
     onItemClick: (RadioRoamItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1084,10 +1384,15 @@ private fun RoamSection(
         Spacer(modifier = Modifier.height(8.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(RadioHorizontalCardSpacing)
+            horizontalArrangement = Arrangement.spacedBy(cardSpacing)
         ) {
             items(items, key = { it.id }, contentType = { "roam_card" }) { item ->
-                RoamCardItem(item = item, onClick = { onItemClick(item) })
+                RoamCardItem(
+                    item = item,
+                    cardWidth = cardWidth,
+                    cardHeight = cardHeight,
+                    onClick = { onItemClick(item) }
+                )
             }
         }
     }
@@ -1096,6 +1401,8 @@ private fun RoamSection(
 @Composable
 private fun RoamCardItem(
     item: RadioRoamItem,
+    cardWidth: Dp,
+    cardHeight: Dp,
     onClick: () -> Unit
 ) {
     // 颜色抽取参数：先查暗色主题色缓存，未命中时用 ID 派生暗色占位并在后台异步提取
@@ -1119,10 +1426,10 @@ private fun RoamCardItem(
         label = "roamCardBg"
     )
 
-    // 漫游卡片尺寸：宽 160.dp、高 204.dp，圆角 12.dp
+    // 漫游卡片尺寸按窗口形态自适应
     Box(
         modifier = Modifier
-            .size(width = RadioHorizontalCardWidth, height = 204.dp)
+            .size(width = cardWidth, height = cardHeight)
             .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) { onClick() }
             .squircleClip(RadioCoverCornerRadius)
             .drawBehind { drawRect(animatedBgState.value) }
@@ -1189,6 +1496,9 @@ private fun RoamCardItem(
 @Composable
 private fun RecommendedSingersSection(
     singers: List<RadioArtistItem>,
+    avatarSize: Dp,
+    itemWidth: Dp,
+    spacing: Dp,
     onSingerClick: (RadioArtistItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1214,13 +1524,13 @@ private fun RecommendedSingersSection(
         Spacer(modifier = Modifier.height(8.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp) // 歌手头像卡片横向间距（dp）
+            horizontalArrangement = Arrangement.spacedBy(spacing)
         ) {
             items(singers, key = { it.id }, contentType = { "singer_card" }) { artist ->
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .width(80.dp) // 歌手卡片容器宽（dp）
+                        .width(itemWidth)
                         .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
                             onSingerClick(artist)
                         }
@@ -1229,7 +1539,7 @@ private fun RecommendedSingersSection(
                         model = artist.avatarUrl?.toCoverThumbnailUrl(200),
                         contentDescription = artist.name,
                         modifier = Modifier
-                            .size(76.dp) // 圆形歌手头像直径（dp）
+                            .size(avatarSize)
                             .clip(CircleShape)
                             .background(AppTheme.colors.placeholder)
                             .border(0.5.dp, RadioCoverBorder, CircleShape),
@@ -1255,6 +1565,8 @@ private fun RecommendedSingersSection(
 @Composable
 private fun RecommendedPlaylistsSection(
     items: List<RadioPlaylistItem>,
+    cardSize: Dp,
+    cardSpacing: Dp,
     onOpenDetail: (RadioPlaylistItem) -> Unit,
     onPlayClick: (RadioPlaylistItem) -> Unit,
     modifier: Modifier = Modifier
@@ -1264,19 +1576,19 @@ private fun RecommendedPlaylistsSection(
         Spacer(modifier = Modifier.height(8.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(RadioHorizontalCardSpacing)
+            horizontalArrangement = Arrangement.spacedBy(cardSpacing)
         ) {
             items(items, key = { it.id }, contentType = { "recommended_playlist_card" }) { item ->
                 Column(
                     modifier = Modifier
-                        .width(RadioHorizontalCardWidth)
+                        .width(cardSize)
                         .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
                             onOpenDetail(item)
                         }
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(RadioHorizontalCardWidth)
+                            .size(cardSize)
                             .squircleClip(RadioCoverCornerRadius)
                             .background(AppTheme.colors.placeholder)
                             .squircleBorder(0.5.dp, RadioCoverBorder, RadioCoverCornerRadius)
@@ -1330,6 +1642,8 @@ private fun RecommendedPlaylistsSection(
 @Composable
 private fun ArtistHotSection(
     sectionData: ArtistHotSectionData,
+    cardSize: Dp,
+    cardSpacing: Dp,
     onItemClick: (RadioArtistHotItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1353,19 +1667,19 @@ private fun ArtistHotSection(
         Spacer(modifier = Modifier.height(8.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(RadioHorizontalCardSpacing)
+            horizontalArrangement = Arrangement.spacedBy(cardSpacing)
         ) {
             items(sectionData.items, key = { it.artistId }, contentType = { "artist_hot_card" }) { item ->
                 Column(
                     modifier = Modifier
-                        .width(RadioHorizontalCardWidth)
+                        .width(cardSize)
                         .bouncyClickable(pressedScale = BouncyClickableDefaults.CardPressedScale) {
                             onItemClick(item)
                         }
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(RadioHorizontalCardWidth)
+                            .size(cardSize)
                             .squircleClip(RadioCoverCornerRadius)
                             .background(Color(0xFF333333))
                             .squircleBorder(0.5.dp, RadioCoverBorder, RadioCoverCornerRadius)
@@ -1430,12 +1744,13 @@ private fun OverlayLabeledCoverCard(
     overlayLabelWeight: FontWeight,
     coverUrl: String?,
     playCount: Long?,
+    cardSize: Dp = RadioHorizontalCardWidth,
     onOpenDetail: () -> Unit,
     onPlayClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
-            .width(RadioHorizontalCardWidth)
+            .width(cardSize)
             .bouncyClickable(
                 pressedScale = BouncyClickableDefaults.CardPressedScale,
                 onClick = onOpenDetail
@@ -1443,7 +1758,7 @@ private fun OverlayLabeledCoverCard(
     ) {
         Box(
             modifier = Modifier
-                .size(RadioHorizontalCardWidth)
+                .size(cardSize)
                 .squircleClip(RadioCoverCornerRadius)
                 .background(Color(0xFF333333))
                 .squircleBorder(0.5.dp, RadioCoverBorder, RadioCoverCornerRadius)
@@ -1499,6 +1814,8 @@ private fun OverlayLabeledCoverCard(
 @Composable
 private fun WeeklyTrendsSection(
     items: List<RadioTrendItem>,
+    cardSize: Dp,
+    cardSpacing: Dp,
     onOpenDetail: (RadioTrendItem) -> Unit,
     onPlayClick: (RadioTrendItem) -> Unit,
     modifier: Modifier = Modifier
@@ -1508,7 +1825,7 @@ private fun WeeklyTrendsSection(
         Spacer(modifier = Modifier.height(8.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(RadioHorizontalCardSpacing)
+            horizontalArrangement = Arrangement.spacedBy(cardSpacing)
         ) {
             items(items, key = { it.id }, contentType = { "trend_card" }) { item ->
                 OverlayLabeledCoverCard(
@@ -1517,6 +1834,7 @@ private fun WeeklyTrendsSection(
                     overlayLabelWeight = FontWeight.ExtraBold,
                     coverUrl = item.coverUrl,
                     playCount = item.playCount,
+                    cardSize = cardSize,
                     onOpenDetail = { onOpenDetail(item) },
                     onPlayClick = { onPlayClick(item) }
                 )
@@ -1525,10 +1843,11 @@ private fun WeeklyTrendsSection(
     }
 }
 
-// 8. 心情氛围（点击卡片打开详情，点击右下角按钮快捷播放）
+// 8. 心情氛围（宽屏与横屏使用单行横滑 1.52:1 氛围宽卡；手机竖屏维持方形横滑）
 @Composable
 private fun MoodSection(
     items: List<RadioMoodItem>,
+    metrics: RadioLayoutMetrics,
     onOpenDetail: (RadioMoodItem) -> Unit,
     onPlayClick: (RadioMoodItem) -> Unit,
     modifier: Modifier = Modifier
@@ -1537,21 +1856,114 @@ private fun MoodSection(
         SectionHeader(title = "心情氛围")
         Spacer(modifier = Modifier.height(8.dp))
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(RadioHorizontalCardSpacing)
+            contentPadding = PaddingValues(horizontal = metrics.horizontalMargin),
+            horizontalArrangement = Arrangement.spacedBy(metrics.cardSpacing),
+            modifier = Modifier.testTag(if (metrics.useWideMoodCard) "radio_mood_wide_row" else "radio_mood_compact_row")
         ) {
-            items(items, key = { it.id }, contentType = { "mood_card" }) { item ->
-                OverlayLabeledCoverCard(
-                    title = item.title,
-                    overlayLabel = item.moodTag,
-                    overlayLabelWeight = FontWeight.ExtraBold,
-                    coverUrl = item.coverUrl,
-                    playCount = item.playCount,
-                    onOpenDetail = { onOpenDetail(item) },
-                    onPlayClick = { onPlayClick(item) }
+            items(
+                items = items,
+                key = { it.id },
+                contentType = { if (metrics.useWideMoodCard) "mood_wide_card" else "mood_card" }
+            ) { item ->
+                if (metrics.useWideMoodCard) {
+                    MoodWideGridTile(
+                        item = item,
+                        onOpenDetail = { onOpenDetail(item) },
+                        onPlayClick = { onPlayClick(item) },
+                        modifier = Modifier.width(metrics.moodWideCardWidth)
+                    )
+                } else {
+                    OverlayLabeledCoverCard(
+                        title = item.title,
+                        overlayLabel = item.moodTag,
+                        overlayLabelWeight = FontWeight.ExtraBold,
+                        coverUrl = item.coverUrl,
+                        playCount = item.playCount,
+                        cardSize = metrics.squareCardSize,
+                        onOpenDetail = { onOpenDetail(item) },
+                        onPlayClick = { onPlayClick(item) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoodWideGridTile(
+    item: RadioMoodItem,
+    onOpenDetail: () -> Unit,
+    onPlayClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .aspectRatio(1.52f)
+            .bouncyClickable(
+                pressedScale = BouncyClickableDefaults.CardPressedScale,
+                onClick = onOpenDetail
+            )
+            .squircleClip(14.dp)
+            .background(Color(0xFF2C2C32))
+            .squircleBorder(0.5.dp, RadioCoverBorder, 14.dp)
+    ) {
+        AsyncImage(
+            model = item.coverUrl?.toCoverThumbnailUrl(360),
+            contentDescription = item.title,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.24f),
+                        0.32f to Color.Transparent,
+                        0.58f to Color.Black.copy(alpha = 0.14f),
+                        1.0f to Color.Black.copy(alpha = 0.68f)
+                    )
+                )
+        )
+
+        RadioPlayCountBadge(
+            playCount = item.playCount,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 10.dp, top = 8.dp)
+        )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 12.dp, end = 44.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = item.moodTag,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (item.title.isNotBlank() && item.title != item.moodTag) {
+                Text(
+                    text = item.title,
+                    color = Color.White.copy(alpha = 0.82f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
+
+        RadioQuickPlayButton(
+            onClick = onPlayClick,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 6.dp, bottom = 5.dp)
+        )
     }
 }
 
@@ -1559,6 +1971,9 @@ private fun MoodSection(
 @Composable
 private fun FollowedArtistSection(
     sectionData: FollowedArtistSectionData,
+    cardWidth: Dp,
+    cardHeight: Dp,
+    cardSpacing: Dp,
     onItemClick: (RadioFollowedArtistNewSongItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1593,10 +2008,15 @@ private fun FollowedArtistSection(
         Spacer(modifier = Modifier.height(8.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(RadioHorizontalCardSpacing)
+            horizontalArrangement = Arrangement.spacedBy(cardSpacing)
         ) {
             items(sectionData.items, key = { it.songId }, contentType = { "followed_card" }) { item ->
-                FollowedArtistCardItem(item = item, onClick = { onItemClick(item) })
+                FollowedArtistCardItem(
+                    item = item,
+                    cardWidth = cardWidth,
+                    cardHeight = cardHeight,
+                    onClick = { onItemClick(item) }
+                )
             }
         }
     }
@@ -1605,6 +2025,8 @@ private fun FollowedArtistSection(
 @Composable
 private fun FollowedArtistCardItem(
     item: RadioFollowedArtistNewSongItem,
+    cardWidth: Dp,
+    cardHeight: Dp,
     onClick: () -> Unit
 ) {
     // 颜色抽取参数：优先读取缓存暗色主题色，未命中时使用暖棕兜底并异步抽取
@@ -1628,24 +2050,27 @@ private fun FollowedArtistCardItem(
         label = "followedCardBg"
     )
 
-    // 关注艺人横卡尺寸：宽 296.dp、高 112.dp，圆角 12.dp，内边距 12.dp
+    val cardPadding = 12.dp
+    val coverSize = (cardHeight - cardPadding * 2).coerceIn(76.dp, 96.dp)
+
+    // 关注艺人横卡尺寸按窗口形态自适应
     Box(
         modifier = Modifier
-            .size(width = 296.dp, height = 112.dp)
+            .size(width = cardWidth, height = cardHeight)
             .bouncyClickable(pressedScale = BouncyClickableDefaults.LargeCardPressedScale) { onClick() }
             .squircleClip(RadioCoverCornerRadius)
             .drawBehind { drawRect(animatedBgState.value) }
             .squircleBorder(0.5.dp, RadioCoverBorder, RadioCoverCornerRadius)
-            .padding(12.dp)
+            .padding(cardPadding)
     ) {
         Row(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 左侧专辑封面（88.dp，圆角 10.dp）+ 新单曲角标
+            // 左侧专辑封面 + 新单曲角标
             Box(
                 modifier = Modifier
-                    .size(88.dp)
+                    .size(coverSize)
                     .squircleClip(10.dp)
             ) {
                 AsyncImage(
