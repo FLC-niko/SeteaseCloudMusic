@@ -296,10 +296,10 @@ fun MineScreen(
             }
         } else {
             val tabsStickyIndex = when (mineMetrics.mode) {
-                MineLayoutMode.TABLET_LANDSCAPE,
-                MineLayoutMode.PHONE_LANDSCAPE -> 1
-                MineLayoutMode.TABLET_PORTRAIT -> 2
-                MineLayoutMode.COMPACT_PORTRAIT -> 3
+                ScreenLayoutMode.TABLET_LANDSCAPE,
+                ScreenLayoutMode.PHONE_LANDSCAPE -> 1
+                ScreenLayoutMode.TABLET_PORTRAIT -> 2
+                ScreenLayoutMode.COMPACT_PORTRAIT -> 3
             }
             val isTabsPinned by remember(tabsStickyIndex, lazyListState) {
                 derivedStateOf { lazyListState.firstVisibleItemIndex >= tabsStickyIndex }
@@ -310,21 +310,12 @@ fun MineScreen(
                 label = "tabsBg"
             )
 
-            val contentFrameModifier = Modifier
-                .fillMaxSize()
-                .horizontalCutoutSafePadding()
-            val wrapWithFrame: @Composable (@Composable () -> Unit) -> Unit = { inner ->
-                if (mineMetrics.contentMaxWidth != Dp.Unspecified) {
-                    AdaptiveContent(
-                        modifier = contentFrameModifier,
-                        maxWidth = mineMetrics.contentMaxWidth
-                    ) { inner() }
-                } else {
-                    Box(modifier = contentFrameModifier) { inner() }
-                }
-            }
-
-            wrapWithFrame {
+            AdaptiveContent(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .horizontalCutoutSafePadding(),
+                maxWidth = mineMetrics.contentMaxWidth
+            ) {
                 if (mineMetrics.isTwoPane) {
                     // 将玻璃阴影扩散留白放入左右滚动容器内部（外侧 16dp + 中缝各半），
                     // 视觉外边距仍精确保持 20dp、中缝保持 paneGap，彻底避免 verticalScroll / LazyColumn 裁切阴影边。
@@ -338,7 +329,7 @@ fun MineScreen(
                             .fillMaxSize()
                             .padding(horizontal = outerRowPad)
                             .testTag(
-                                if (mineMetrics.mode == MineLayoutMode.TABLET_LANDSCAPE) {
+                                if (mineMetrics.mode == ScreenLayoutMode.TABLET_LANDSCAPE) {
                                     "mine_tablet_landscape_panes"
                                 } else {
                                     "mine_phone_landscape_panes"
@@ -396,7 +387,6 @@ fun MineScreen(
                                     playlist = uiState.likedPlaylist,
                                     onClick = { uiState.likedPlaylist?.let(handlePlaylistClick) },
                                     largeCard = mineMetrics.useLargeHeroCards,
-                                    largeCoverSize = mineMetrics.largeLikedCoverSize,
                                     fillHeight = mineMetrics.useLargeHeroCards,
                                     compact = mineMetrics.compactCards,
                                     showTrackCountSubtitle = true
@@ -490,7 +480,7 @@ fun MineScreen(
                                 )
                             }
 
-                            if (mineMetrics.mode == MineLayoutMode.TABLET_PORTRAIT) {
+                            if (mineMetrics.mode == ScreenLayoutMode.TABLET_PORTRAIT) {
                                 item(key = "tablet_portrait_top_cards") {
                                     MineEqualHeightTwoCardRow(
                                         gap = mineMetrics.paneGap,
@@ -521,7 +511,6 @@ fun MineScreen(
                                                 playlist = uiState.likedPlaylist,
                                                 onClick = { uiState.likedPlaylist?.let(handlePlaylistClick) },
                                                 largeCard = true,
-                                                largeCoverSize = mineMetrics.largeLikedCoverSize,
                                                 fillHeight = true,
                                                 showTrackCountSubtitle = true
                                             )
@@ -986,18 +975,15 @@ private fun UserProfileCenterpiece(
     onAccountClick: () -> Unit,
     isLoading: Boolean,
     largeCard: Boolean = false,
-    largeAvatarSize: Dp = 116.dp,
-    compact: Boolean = false,
-    fillHeight: Boolean = false
+    largeAvatarSize: Dp = 112.dp,
+    compact: Boolean = false
 ) {
     val statBgColor = Color.White.copy(alpha = if (AppTheme.isDark) 0.08f else 0.24f)
-    val statDividerColor = Color.White.copy(alpha = if (AppTheme.isDark) 0.14f else 0.42f)
 
     GlassSurface(
         backdrop = backdrop,
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
             .bouncyClickable(
                 pressedScale = BouncyClickableDefaults.LargeCardPressedScale,
                 onClick = onAccountClick
@@ -1007,13 +993,11 @@ private fun UserProfileCenterpiece(
         interactiveHighlight = true
     ) {
         if (largeCard) {
-            // 平板横/竖屏大名片：顶部居中放大头像 + 昵称/UID + 底部单行四项统计栏，紧凑留出空间给下方红心大卡
+            // 平板横/竖屏大名片：顶部居中放大头像 + 昵称/UID + 底部单行四项统计栏，紧凑留出空间给红心大卡
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = if (fillHeight) Arrangement.SpaceBetween else Arrangement.Top
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     GlassIconButton(
@@ -1091,9 +1075,7 @@ private fun UserProfileCenterpiece(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
-                    .padding(if (compact) 14.dp else 18.dp),
-                verticalArrangement = if (fillHeight) Arrangement.SpaceBetween else Arrangement.Top
+                    .padding(if (compact) 14.dp else 18.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1204,12 +1186,12 @@ private fun ProfileStatDivider() {
 }
 
 @Composable
-private fun ProfileStatItem(title: String, value: String, large: Boolean = false) {
+private fun ProfileStatItem(title: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
             style = MiuixTheme.textStyles.headline1.copy(
-                fontSize = if (large) 19.sp else 16.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = MineTextPrimary
             )
@@ -1218,7 +1200,7 @@ private fun ProfileStatItem(title: String, value: String, large: Boolean = false
         Text(
             text = title,
             style = MiuixTheme.textStyles.footnote1.copy(
-                fontSize = if (large) 12.sp else 11.sp,
+                fontSize = 11.sp,
                 color = MineTextSecondary
             )
         )
@@ -1300,7 +1282,6 @@ private fun LikedSongsHeroCard(
     playlist: UserPlaylist?,
     onClick: () -> Unit,
     largeCard: Boolean = false,
-    largeCoverSize: Dp = 216.dp,
     compact: Boolean = false,
     fillHeight: Boolean = false,
     showTrackCountSubtitle: Boolean = false
@@ -1334,11 +1315,7 @@ private fun LikedSongsHeroCard(
                         .then(if (fillHeight) Modifier.weight(1f) else Modifier),
                     contentAlignment = Alignment.Center
                 ) {
-                    val coverSide = if (fillHeight) {
-                        minOf(maxWidth, maxHeight).coerceAtLeast(88.dp)
-                    } else {
-                        minOf(maxWidth, largeCoverSize).coerceAtLeast(88.dp)
-                    }
+                    val coverSide = minOf(maxWidth, maxHeight).coerceAtLeast(88.dp)
                     Box(
                         modifier = Modifier
                             .size(coverSide)

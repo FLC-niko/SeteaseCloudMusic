@@ -3,25 +3,21 @@ package com.example.seteasecloudmusic.feature.search.presentation
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.seteasecloudmusic.core.ui.adaptive.AdaptiveLayoutDefaults
+import com.example.seteasecloudmusic.core.ui.adaptive.ScreenLayoutMode
+import com.example.seteasecloudmusic.core.ui.adaptive.classifyScreenLayoutMode
 
-/** 搜索页自适应布局模式，与首页/电台/我的页保持一致的四档窗口判定。 */
-internal enum class SearchLayoutMode {
-    /** 手机竖屏与折叠外屏竖屏：全宽单栏（顶部建议胶囊 + 实体横滑小卡 + 歌曲列表）。 */
-    COMPACT_PORTRAIT,
-    /** 平板竖屏与大折叠竖屏：居中限宽 760dp 单栏（顶部建议胶囊 + 实体横滑卡 + 歌曲列表），不再硬拆双栏。 */
-    TABLET_PORTRAIT,
-    /** 平板横屏及折叠展开横屏/方屏：左栏建议胶囊 + 2 列实体小卡，右栏歌曲列表。 */
-    TABLET_LANDSCAPE,
-    /** 手机横屏及矮分屏：左栏建议胶囊 + 紧凑实体行/小卡，右栏歌曲列表。 */
-    PHONE_LANDSCAPE
-}
-
+/**
+ * 搜索页在四档 [ScreenLayoutMode] 下的专属排版参数：
+ * - 横屏最佳结果采用双栏（左：相关搜索胶囊 + 艺人/专辑/歌单小卡或紧凑行，右：单列歌曲）；
+ * - 竖屏（平板与手机）统一采用单栏（顶部相关搜索胶囊 → 实体横滑小卡 → 歌曲列表），平板居中限宽 760dp。
+ */
 @Immutable
 internal data class SearchLayoutMetrics(
-    val mode: SearchLayoutMode,
-    val contentMaxWidth: Dp = 1280.dp,
+    val mode: ScreenLayoutMode,
+    val contentMaxWidth: Dp = AdaptiveLayoutDefaults.WideContentMaxWidth,
     val singleColumnMaxWidth: Dp = 900.dp,
-    val tabsMaxWidth: Dp = 1280.dp,
+    val tabsMaxWidth: Dp = AdaptiveLayoutDefaults.WideContentMaxWidth,
     val useTwoPaneBestResults: Boolean = false,
     val leftPaneFraction: Float = 0.38f,
     val leftEntityGridColumns: Int = 2,
@@ -35,23 +31,17 @@ internal fun computeSearchLayoutMetrics(
 ): SearchLayoutMetrics {
     val safeW = contentWidth.coerceAtLeast(1.dp)
     val safeH = contentHeight.coerceAtLeast(1.dp)
-
-    val mode = when {
-        safeW >= 760.dp && safeH >= 540.dp && safeW >= safeH -> SearchLayoutMode.TABLET_LANDSCAPE
-        safeW >= 600.dp && safeH > safeW -> SearchLayoutMode.TABLET_PORTRAIT
-        safeW > safeH && safeW >= 540.dp -> SearchLayoutMode.PHONE_LANDSCAPE
-        else -> SearchLayoutMode.COMPACT_PORTRAIT
-    }
+    val mode = classifyScreenLayoutMode(safeW, safeH)
 
     return when (mode) {
-        SearchLayoutMode.TABLET_LANDSCAPE -> {
-            val effectiveW = minOf(safeW, 1280.dp)
+        ScreenLayoutMode.TABLET_LANDSCAPE -> {
+            val effectiveW = minOf(safeW, AdaptiveLayoutDefaults.WideContentMaxWidth)
             val leftW = effectiveW * 0.39f
             SearchLayoutMetrics(
                 mode = mode,
-                contentMaxWidth = 1280.dp,
+                contentMaxWidth = AdaptiveLayoutDefaults.WideContentMaxWidth,
                 singleColumnMaxWidth = 920.dp,
-                tabsMaxWidth = 1280.dp,
+                tabsMaxWidth = AdaptiveLayoutDefaults.WideContentMaxWidth,
                 useTwoPaneBestResults = true,
                 leftPaneFraction = 0.39f,
                 leftEntityGridColumns = if (leftW >= 320.dp) 2 else 1,
@@ -59,24 +49,24 @@ internal fun computeSearchLayoutMetrics(
             )
         }
 
-        SearchLayoutMode.TABLET_PORTRAIT -> {
+        ScreenLayoutMode.TABLET_PORTRAIT -> {
             SearchLayoutMetrics(
                 mode = mode,
-                contentMaxWidth = 760.dp,
-                singleColumnMaxWidth = 760.dp,
-                tabsMaxWidth = 760.dp,
+                contentMaxWidth = AdaptiveLayoutDefaults.PortraitReadingMaxWidth,
+                singleColumnMaxWidth = AdaptiveLayoutDefaults.PortraitReadingMaxWidth,
+                tabsMaxWidth = AdaptiveLayoutDefaults.PortraitReadingMaxWidth,
                 useTwoPaneBestResults = false,
                 portraitEntityShelfCardWidth = 136.dp,
                 gridMinCellWidth = 156.dp
             )
         }
 
-        SearchLayoutMode.PHONE_LANDSCAPE -> {
+        ScreenLayoutMode.PHONE_LANDSCAPE -> {
             SearchLayoutMetrics(
                 mode = mode,
-                contentMaxWidth = 1280.dp,
+                contentMaxWidth = AdaptiveLayoutDefaults.WideContentMaxWidth,
                 singleColumnMaxWidth = 880.dp,
-                tabsMaxWidth = 1280.dp,
+                tabsMaxWidth = AdaptiveLayoutDefaults.WideContentMaxWidth,
                 useTwoPaneBestResults = true,
                 leftPaneFraction = 0.40f,
                 leftEntityGridColumns = 1,
@@ -84,7 +74,7 @@ internal fun computeSearchLayoutMetrics(
             )
         }
 
-        SearchLayoutMode.COMPACT_PORTRAIT -> {
+        ScreenLayoutMode.COMPACT_PORTRAIT -> {
             SearchLayoutMetrics(
                 mode = mode,
                 contentMaxWidth = Dp.Unspecified,

@@ -128,10 +128,8 @@ private val RadioAccent: Color
 private val RadioCoverBorder: Color
     @Composable
     get() = AppTheme.colors.coverBorder
-// 横向滚动方形卡片统一宽度与封面边长（dp）
+// 横向滚动方形卡片默认边长（dp）
 private val RadioHorizontalCardWidth = 160.dp
-// 横向列表卡片间距（dp）
-private val RadioHorizontalCardSpacing = 12.dp
 // 卡片封面连续曲率圆角半径（dp）
 private val RadioCoverCornerRadius = 12.dp
 
@@ -497,7 +495,7 @@ internal fun RadioScreenContent(
             collapseFractionProvider = { collapseFractionState.value },
             statusBarHeight = statusBarHeight,
             backdrop = radioBackdrop,
-            contentMaxWidth = 1280.dp,
+            contentMaxWidth = AdaptiveLayoutDefaults.WideContentMaxWidth,
             modifier = Modifier.align(Alignment.TopCenter),
             trailingContent = {
                 UserAvatarButton(
@@ -1866,7 +1864,7 @@ private fun MoodSection(
                 contentType = { if (metrics.useWideMoodCard) "mood_wide_card" else "mood_card" }
             ) { item ->
                 if (metrics.useWideMoodCard) {
-                    MoodWideGridTile(
+                    MoodWideCard(
                         item = item,
                         onOpenDetail = { onOpenDetail(item) },
                         onPlayClick = { onPlayClick(item) },
@@ -1890,7 +1888,7 @@ private fun MoodSection(
 }
 
 @Composable
-private fun MoodWideGridTile(
+private fun MoodWideCard(
     item: RadioMoodItem,
     onOpenDetail: () -> Unit,
     onPlayClick: () -> Unit,

@@ -15,6 +15,38 @@ import androidx.compose.ui.unit.dp
 import androidx.window.layout.WindowMetricsCalculator
 import kotlin.math.roundToInt
 
+/** 主浏览页通用的四档自适应窗口形态，由真实可用宽高的二维断点唯一确定。 */
+enum class ScreenLayoutMode {
+    /** 手机竖屏与折叠外屏竖屏（`width < 600.dp && width <= height`）。 */
+    COMPACT_PORTRAIT,
+    /** 平板竖屏与大折叠展开竖屏（`width >= 600.dp && height > width`）。 */
+    TABLET_PORTRAIT,
+    /** 平板横屏、方屏及中/大折叠展开横屏（`width >= 760.dp && height >= 540.dp && width >= height`）。 */
+    TABLET_LANDSCAPE,
+    /** 手机横屏及矮分屏（`width > height && width >= 540.dp`，且不满足平板横屏高度）。 */
+    PHONE_LANDSCAPE
+}
+
+/** 宽屏与竖屏通用内容阅读宽度标尺。 */
+object AdaptiveLayoutDefaults {
+    /** 宽屏双栏与画廊流最大内容宽度（dp）。 */
+    val WideContentMaxWidth: Dp = 1280.dp
+    /** 平板竖屏居中阅读单栏最大宽度（dp）。 */
+    val PortraitReadingMaxWidth: Dp = 760.dp
+}
+
+/** 按可用区域真实宽高判定四档页面形态，供首页、电台、我的、搜索等页面共享唯一事实源。 */
+fun classifyScreenLayoutMode(contentWidth: Dp, contentHeight: Dp): ScreenLayoutMode {
+    val safeW = contentWidth.coerceAtLeast(1.dp)
+    val safeH = contentHeight.coerceAtLeast(1.dp)
+    return when {
+        safeW >= 760.dp && safeH >= 540.dp && safeW >= safeH -> ScreenLayoutMode.TABLET_LANDSCAPE
+        safeW >= 600.dp && safeH > safeW -> ScreenLayoutMode.TABLET_PORTRAIT
+        safeW > safeH && safeW >= 540.dp -> ScreenLayoutMode.PHONE_LANDSCAPE
+        else -> ScreenLayoutMode.COMPACT_PORTRAIT
+    }
+}
+
 /** 全屏播放页布局模式，由窗口真实宽高唯一确定。 */
 enum class PlayerLayoutMode {
     /** 竖屏（手机竖屏、折叠外屏、中/大折叠展开竖屏、平板竖屏），内部按屏宽自适应缩放与居中限宽。 */
@@ -115,17 +147,22 @@ fun ProvideAdaptiveWindow(activity: Activity, content: @Composable () -> Unit) {
 
 /**
  * 居中限制内容最大阅读宽度，防止超宽屏下列表与表单横向过度拉伸。
+ * 传入 [Dp.Unspecified] 时不做宽度上限约束，直接全宽渲染。
  *
- * @param maxWidth 内容区最大宽度上限（默认 1280.dp）
+ * @param maxWidth 内容区最大宽度上限（默认 [AdaptiveLayoutDefaults.WideContentMaxWidth]）
  */
 @Composable
 fun AdaptiveContent(
     modifier: Modifier = Modifier,
-    maxWidth: Dp = 1280.dp,
+    maxWidth: Dp = AdaptiveLayoutDefaults.WideContentMaxWidth,
     content: @Composable BoxScope.() -> Unit
 ) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.widthIn(max = maxWidth).fillMaxSize(), content = content)
+    if (maxWidth == Dp.Unspecified) {
+        Box(modifier.fillMaxSize(), content = content)
+    } else {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.widthIn(max = maxWidth).fillMaxSize(), content = content)
+        }
     }
 }
 

@@ -329,22 +329,7 @@ fun SearchScreenContent(
                     when {
                         // 1. 用户尚未输入：展示空白状态（顶部搜索历史 + 底部热搜列表）
                         uiState.query.isEmpty() -> {
-                            if (searchMetrics.singleColumnMaxWidth != Dp.Unspecified) {
-                                AdaptiveContent(maxWidth = searchMetrics.singleColumnMaxWidth) {
-                                    InitialSearchPage(
-                                        history = uiState.searchHistory,
-                                        hotSearches = uiState.hotSearches,
-                                        isHotSearchLoading = uiState.isHotSearchLoading,
-                                        topContentPadding = topContentPadding,
-                                        bottomContentPadding = bottomContentPadding,
-                                        onHistoryClick = { handleSelect { onHistoryClick(it) } },
-                                        onClearHistory = onClearHistory,
-                                        onRemoveHistory = onRemoveHistory,
-                                        onHotSearchClick = { handleSelect { onHotSearchClick(it) } },
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            } else {
+                            AdaptiveContent(maxWidth = searchMetrics.singleColumnMaxWidth) {
                                 InitialSearchPage(
                                     history = uiState.searchHistory,
                                     hotSearches = uiState.hotSearches,
@@ -362,23 +347,7 @@ fun SearchScreenContent(
 
                         // 2. 用户开始输入但尚未提交正式搜索：即时展示联想搜索建议
                         !uiState.isSearchSubmitted -> {
-                            if (searchMetrics.singleColumnMaxWidth != Dp.Unspecified) {
-                                AdaptiveContent(maxWidth = searchMetrics.singleColumnMaxWidth) {
-                                    SearchSuggestionsSection(
-                                        query = uiState.query,
-                                        suggestions = uiState.suggestions,
-                                        isLoading = uiState.isSuggestionLoading,
-                                        topContentPadding = topContentPadding,
-                                        bottomContentPadding = bottomContentPadding,
-                                        onSearchSubmit = { handleSelect { onSearchSubmit() } },
-                                        onSuggestionClick = { handleSelect { onSuggestionClick(it) } },
-                                        onTrackClick = onTrackClick,
-                                        onTrackMoreClick = { track -> handleSelect { selectedTrackForAction = track } },
-                                        onArtistClick = { id, name, cover -> handleSelect { onArtistClick(id, name, cover) } },
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            } else {
+                            AdaptiveContent(maxWidth = searchMetrics.singleColumnMaxWidth) {
                                 SearchSuggestionsSection(
                                     query = uiState.query,
                                     suggestions = uiState.suggestions,
@@ -792,13 +761,14 @@ private fun SearchResultsList(
             }
         } else if (!metrics.useTwoPaneBestResults && mixedResults && !artworkGrid) {
             // 平板竖屏与手机竖屏统一采用「相关搜索胶囊 → 艺人/专辑/歌单横滑小卡 → 歌曲列表」单栏布局
-            val portraitBestContent: @Composable () -> Unit = {
+            val isCompactPortrait = metrics.mode == ScreenLayoutMode.COMPACT_PORTRAIT
+            AdaptiveContent(maxWidth = metrics.singleColumnMaxWidth) {
                 LazyColumn(
                     Modifier
                         .fillMaxSize()
                         .verticalElasticOverscroll()
                         .testTag(
-                            if (metrics.mode == SearchLayoutMode.TABLET_PORTRAIT) {
+                            if (metrics.mode == ScreenLayoutMode.TABLET_PORTRAIT) {
                                 "search_tablet_portrait_best"
                             } else {
                                 "search_compact_portrait_best"
@@ -827,7 +797,7 @@ private fun SearchResultsList(
                     item(key = "portrait_entities_shelf") {
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(if (metrics.mode == SearchLayoutMode.COMPACT_PORTRAIT) 12.dp else 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompactPortrait) 12.dp else 14.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             items(entities, key = { it.key }) { entity ->
@@ -840,7 +810,7 @@ private fun SearchResultsList(
                                         onAlbum = onAlbumClick,
                                         onPlaylist = onPlaylistClick,
                                         cornerRadius = 14.dp,
-                                        titleFontSizeSp = if (metrics.mode == SearchLayoutMode.COMPACT_PORTRAIT) 13.5f else 14f
+                                        titleFontSizeSp = if (isCompactPortrait) 13.5f else 14f
                                     )
                                 }
                             }
@@ -859,13 +829,8 @@ private fun SearchResultsList(
                     }
                 }
             }
-            if (metrics.singleColumnMaxWidth != Dp.Unspecified) {
-                AdaptiveContent(maxWidth = metrics.singleColumnMaxWidth) { portraitBestContent() }
-            } else {
-                portraitBestContent()
-            }
         } else if (useGrid) {
-            val gridContent: @Composable () -> Unit = {
+            AdaptiveContent(maxWidth = metrics.contentMaxWidth) {
                 LazyVerticalGrid(
                     GridCells.Adaptive(metrics.gridMinCellWidth), // 网格卡片最小自适应列宽（dp，决定每行列数）
                     Modifier.fillMaxSize(),
@@ -879,15 +844,8 @@ private fun SearchResultsList(
                     }
                 }
             }
-            if (metrics.contentMaxWidth != Dp.Unspecified) {
-                AdaptiveContent(maxWidth = metrics.contentMaxWidth) { gridContent() }
-            } else {
-                gridContent()
-            }
-        } else if (metrics.singleColumnMaxWidth != Dp.Unspecified) {
-            AdaptiveContent(maxWidth = metrics.singleColumnMaxWidth) { resultsList(items, null) }
         } else {
-            resultsList(items, null)
+            AdaptiveContent(maxWidth = metrics.singleColumnMaxWidth) { resultsList(items, null) }
         }
     }
 

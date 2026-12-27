@@ -153,4 +153,30 @@ class AdaptiveWindowPolicyTest {
         assertEquals(PlayerLayoutMode.TABLET_LANDSCAPE, AdaptiveWindowInfo(1024.dp, 768.dp).playerLayoutMode)
         assertEquals(PlayerLayoutMode.TABLET_LANDSCAPE, AdaptiveWindowInfo(1280.dp, 800.dp).playerLayoutMode)
     }
+
+    @Test fun screenLayoutModeClassifiesAllDeviceFormFactorsUniquely() {
+        // 手机竖屏 / 折叠外屏竖屏
+        assertEquals(ScreenLayoutMode.COMPACT_PORTRAIT, classifyScreenLayoutMode(393.dp, 850.dp))
+        assertEquals(ScreenLayoutMode.COMPACT_PORTRAIT, classifyScreenLayoutMode(443.dp, 970.dp))
+        assertEquals(ScreenLayoutMode.COMPACT_PORTRAIT, classifyScreenLayoutMode(560.dp, 760.dp))
+
+        // 平板竖屏 / 大折叠展开竖屏
+        assertEquals(ScreenLayoutMode.TABLET_PORTRAIT, classifyScreenLayoutMode(768.dp, 1024.dp))
+        assertEquals(ScreenLayoutMode.TABLET_PORTRAIT, classifyScreenLayoutMode(800.dp, 1280.dp))
+        assertEquals(ScreenLayoutMode.TABLET_PORTRAIT, classifyScreenLayoutMode(851.dp, 883.dp))
+
+        // 平板横屏 / 方屏 / 中大折叠展开横屏
+        assertEquals(ScreenLayoutMode.TABLET_LANDSCAPE, classifyScreenLayoutMode(760.dp, 560.dp))
+        assertEquals(ScreenLayoutMode.TABLET_LANDSCAPE, classifyScreenLayoutMode(800.dp, 800.dp))
+        assertEquals(ScreenLayoutMode.TABLET_LANDSCAPE, classifyScreenLayoutMode(883.dp, 852.dp))
+        assertEquals(ScreenLayoutMode.TABLET_LANDSCAPE, classifyScreenLayoutMode(1024.dp, 600.dp))
+        assertEquals(ScreenLayoutMode.TABLET_LANDSCAPE, classifyScreenLayoutMode(1024.dp, 768.dp))
+        assertEquals(ScreenLayoutMode.TABLET_LANDSCAPE, classifyScreenLayoutMode(1280.dp, 800.dp))
+
+        // 手机横屏 / 矮分屏
+        assertEquals(ScreenLayoutMode.PHONE_LANDSCAPE, classifyScreenLayoutMode(850.dp, 393.dp))
+        assertEquals(ScreenLayoutMode.PHONE_LANDSCAPE, classifyScreenLayoutMode(915.dp, 412.dp))
+        assertEquals(ScreenLayoutMode.PHONE_LANDSCAPE, classifyScreenLayoutMode(850.dp, 280.dp))
+        assertEquals(ScreenLayoutMode.PHONE_LANDSCAPE, classifyScreenLayoutMode(560.dp, 360.dp))
+    }
 }

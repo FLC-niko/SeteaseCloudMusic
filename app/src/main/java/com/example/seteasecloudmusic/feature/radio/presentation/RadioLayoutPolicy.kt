@@ -3,27 +3,17 @@ package com.example.seteasecloudmusic.feature.radio.presentation
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-
-/** 电台页自适应布局模式，与首页保持完全一致的窗口形态划分。 */
-internal enum class RadioLayoutMode {
-    /** 手机竖屏与折叠外屏竖屏：经典全宽单列与方形横滑卡。 */
-    COMPACT_PORTRAIT,
-    /** 平板竖屏与展开态大屏竖屏：全宽画廊流 + 等高大封面宽幅榜单卡 + 宽幅横滑心情卡。 */
-    TABLET_PORTRAIT,
-    /** 平板横屏及折叠屏展开横屏/方屏：全宽画廊流 + 等高大封面宽幅榜单卡 + 宽幅横滑心情卡。 */
-    TABLET_LANDSCAPE,
-    /** 手机横屏及矮分屏：全宽紧凑画廊流 + 等高紧凑宽幅榜单卡 + 紧凑宽幅横滑心情卡。 */
-    PHONE_LANDSCAPE
-}
+import com.example.seteasecloudmusic.core.ui.adaptive.ScreenLayoutMode
+import com.example.seteasecloudmusic.core.ui.adaptive.classifyScreenLayoutMode
 
 /**
- * 电台页方案 B 尺寸与版式参数：
- * 彻底取消双列硬拆分导致的中缝截断，全部横滑模块通栏延展至屏幕物理右边缘，
- * 并通过「与歌单封面等大的宽幅榜单卡 + 1.52:1 宽幅横滑心情卡」建立大屏杂志节奏。
+ * 电台页全宽画廊流尺寸参数：
+ * 全部横滑模块通栏延展至屏幕物理右缘（彻底消除双列中缝截断），
+ * 在平板与横屏下通过「与歌单封面等大的宽幅榜单卡 + 1.52:1 横滑氛围宽卡」拉开大屏视觉节奏。
  */
 @Immutable
 internal data class RadioLayoutMetrics(
-    val mode: RadioLayoutMode,
+    val mode: ScreenLayoutMode,
     val horizontalMargin: Dp = 20.dp,
     val sectionTopPadding: Dp = 26.dp,
     val firstSectionTopPadding: Dp = 12.dp,
@@ -49,22 +39,16 @@ internal fun computeRadioLayoutMetrics(
 ): RadioLayoutMetrics {
     val safeW = contentWidth.coerceAtLeast(1.dp)
     val safeH = contentHeight.coerceAtLeast(1.dp)
-
-    val mode = when {
-        safeW >= 760.dp && safeH >= 540.dp && safeW >= safeH -> RadioLayoutMode.TABLET_LANDSCAPE
-        safeW >= 600.dp && safeH > safeW -> RadioLayoutMode.TABLET_PORTRAIT
-        safeW > safeH && safeW >= 540.dp -> RadioLayoutMode.PHONE_LANDSCAPE
-        else -> RadioLayoutMode.COMPACT_PORTRAIT
-    }
+    val mode = classifyScreenLayoutMode(safeW, safeH)
 
     return when (mode) {
-        RadioLayoutMode.TABLET_LANDSCAPE -> {
+        ScreenLayoutMode.TABLET_LANDSCAPE -> {
             val extraWide = safeW >= 1080.dp
             val squareSize = if (extraWide) 180.dp else 172.dp
+            // 排行榜左图与下方歌单封面严格等大，右侧仅留紧凑 Top 3 歌名列
             val toplistSongsWidth = if (extraWide) 172.dp else 164.dp
             RadioLayoutMetrics(
                 mode = mode,
-                horizontalMargin = 20.dp,
                 sectionTopPadding = 30.dp,
                 firstSectionTopPadding = 14.dp,
                 cardSpacing = 16.dp,
@@ -84,11 +68,10 @@ internal fun computeRadioLayoutMetrics(
             )
         }
 
-        RadioLayoutMode.TABLET_PORTRAIT -> {
+        ScreenLayoutMode.TABLET_PORTRAIT -> {
             val squareSize = 168.dp
             RadioLayoutMetrics(
                 mode = mode,
-                horizontalMargin = 20.dp,
                 sectionTopPadding = 28.dp,
                 firstSectionTopPadding = 14.dp,
                 cardSpacing = 14.dp,
@@ -108,11 +91,10 @@ internal fun computeRadioLayoutMetrics(
             )
         }
 
-        RadioLayoutMode.PHONE_LANDSCAPE -> {
+        ScreenLayoutMode.PHONE_LANDSCAPE -> {
             val squareSize = 138.dp
             RadioLayoutMetrics(
                 mode = mode,
-                horizontalMargin = 20.dp,
                 sectionTopPadding = 20.dp,
                 firstSectionTopPadding = 10.dp,
                 cardSpacing = 12.dp,
@@ -132,24 +114,6 @@ internal fun computeRadioLayoutMetrics(
             )
         }
 
-        RadioLayoutMode.COMPACT_PORTRAIT -> {
-            RadioLayoutMetrics(
-                mode = mode,
-                horizontalMargin = 20.dp,
-                sectionTopPadding = 26.dp,
-                firstSectionTopPadding = 12.dp,
-                cardSpacing = 12.dp,
-                squareCardSize = 160.dp,
-                roamCardWidth = 160.dp,
-                roamCardHeight = 204.dp,
-                singerAvatarSize = 76.dp,
-                singerItemWidth = 80.dp,
-                singerSpacing = 14.dp,
-                followedCardWidth = 296.dp,
-                followedCardHeight = 112.dp,
-                useWideToplistCard = false,
-                useWideMoodCard = false
-            )
-        }
+        ScreenLayoutMode.COMPACT_PORTRAIT -> RadioLayoutMetrics(mode = mode)
     }
 }

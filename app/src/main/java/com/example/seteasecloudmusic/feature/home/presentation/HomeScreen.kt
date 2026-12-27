@@ -391,7 +391,7 @@ internal fun HomeScreenContent(
             }
 
             when (homeMetrics.mode) {
-                HomeLayoutMode.TABLET_LANDSCAPE -> {
+                ScreenLayoutMode.TABLET_LANDSCAPE -> {
                     item(key = "daily_recommend_wall") {
                         HomeSyncedTwoColumnLayout(
                             leftWidth = homeMetrics.leftPosterWidth,
@@ -450,7 +450,7 @@ internal fun HomeScreenContent(
                     }
                 }
 
-                HomeLayoutMode.PHONE_LANDSCAPE -> {
+                ScreenLayoutMode.PHONE_LANDSCAPE -> {
                     item(key = "daily_recommend_wall") {
                         HomeSyncedTwoColumnLayout(
                             leftWidth = homeMetrics.leftPosterWidth,
@@ -509,10 +509,10 @@ internal fun HomeScreenContent(
                     }
                 }
 
-                HomeLayoutMode.TABLET_PORTRAIT,
-                HomeLayoutMode.COMPACT_PORTRAIT -> {
+                ScreenLayoutMode.TABLET_PORTRAIT,
+                ScreenLayoutMode.COMPACT_PORTRAIT -> {
                     item(key = "daily_recommend_wall") {
-                        val posterSizingModifier = if (homeMetrics.mode == HomeLayoutMode.TABLET_PORTRAIT) {
+                        val posterSizingModifier = if (homeMetrics.mode == ScreenLayoutMode.TABLET_PORTRAIT) {
                             Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = homeMetrics.horizontalMargin, vertical = 10.dp)
@@ -650,7 +650,7 @@ private fun HomeCollapsedTopBar(
         collapseFractionProvider = collapseFractionProvider,
         statusBarHeight = statusBarHeight,
         backdrop = backdrop,
-        contentMaxWidth = 1280.dp,
+        contentMaxWidth = AdaptiveLayoutDefaults.WideContentMaxWidth,
         modifier = modifier,
         trailingContent = {
             UserAvatarButton(
