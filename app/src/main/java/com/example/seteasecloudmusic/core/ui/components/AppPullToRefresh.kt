@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -45,7 +46,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -65,6 +65,9 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
+
+private const val PULL_DAMPING_FACTOR = 0.45f
 
 private val AppPullToRefreshTexts = listOf(
     "下拉刷新",
@@ -94,9 +97,25 @@ internal fun calculateDampedPullOffset(
     if (rawPullPx <= 0f || maxPullPx <= 0f || maxRawPullPx <= 0f) return 0f
     val t = (rawPullPx / maxRawPullPx).coerceIn(0f, 1f)
     // 二次阻尼曲线：斜率从 1.45 平滑降至 0.55，在 t=1 时准确封顶于 maxPullPx，且回推即刻响应无死区
-    val dampingFactor = 0.45f
-    val eased = (1f + dampingFactor) * t - dampingFactor * t * t
+    val eased = (1f + PULL_DAMPING_FACTOR) * t - PULL_DAMPING_FACTOR * t * t
     return (maxPullPx * eased).coerceIn(0f, maxPullPx)
+}
+
+/**
+ * [calculateDampedPullOffset] 的严格反函数：根据当前视觉位移还原对应的原始下拉距离，
+ * 用于在回弹动画期间保持 `rawPullPx` 与 `visualPullPx` 连续同步，防止中途接手或残余帧将位移瞬间打回 0。
+ */
+internal fun calculateRawPullForVisualOffset(
+    visualPullPx: Float,
+    maxPullPx: Float,
+    maxRawPullPx: Float = maxPullPx * 2.15f
+): Float {
+    if (visualPullPx <= 0f || maxPullPx <= 0f || maxRawPullPx <= 0f) return 0f
+    val y = (visualPullPx / maxPullPx).coerceIn(0f, 1f)
+    val a = 1f + PULL_DAMPING_FACTOR
+    val discriminant = (a * a - 4f * PULL_DAMPING_FACTOR * y).coerceAtLeast(0f)
+    val t = ((a - sqrt(discriminant)) / (2f * PULL_DAMPING_FACTOR)).coerceIn(0f, 1f)
+    return t * maxRawPullPx
 }
 
 /**
@@ -136,52 +155,107 @@ fun AppPullToRefresh(
     var rawPullPx by remember { mutableFloatStateOf(0f) }
     var visualPullPx by remember { mutableFloatStateOf(if (isRefreshing) maxVisualPullPx else 0f) }
     var hasReachedThreshold by remember { mutableStateOf(false) }
+    var needsSettle by remember { mutableStateOf(false) }
+    var isSettlingToIdle by remember { mutableStateOf(false) }
+    var isPointerPressed by remember { mutableStateOf(false) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
+    var releaseFallbackJob by remember { mutableStateOf<Job?>(null) }
     var isAwaitingRefreshStart by remember { mutableStateOf(false) }
     var isCompleting by remember { mutableStateOf(false) }
     var completeAnimProgress by remember { mutableFloatStateOf(1f) }
     var wasRefreshing by remember { mutableStateOf(isRefreshing) }
 
-    fun animateVisualTo(target: Float, resetRawOnFinish: Boolean = false) {
+    fun animateVisualTo(
+        target: Float,
+        resetRawOnFinish: Boolean = false,
+        syncRawWithVisual: Boolean = false
+    ) {
         settleJob?.cancel()
         val start = visualPullPx
+        isSettlingToIdle = target == 0f
         settleJob = scope.launch {
-            Animatable(start).animateTo(
-                targetValue = target,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) {
-                visualPullPx = value
-            }
-            visualPullPx = target
-            if (resetRawOnFinish) {
-                rawPullPx = 0f
-                hasReachedThreshold = false
+            val currentJob = coroutineContext[Job]
+            try {
+                Animatable(start).animateTo(
+                    targetValue = target,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) {
+                    visualPullPx = value
+                    if (syncRawWithVisual) {
+                        rawPullPx = calculateRawPullForVisualOffset(
+                            visualPullPx = value,
+                            maxPullPx = maxVisualPullPx,
+                            maxRawPullPx = maxRawPullPx
+                        )
+                    }
+                }
+                visualPullPx = target
+                if (resetRawOnFinish) {
+                    rawPullPx = 0f
+                    hasReachedThreshold = false
+                }
+            } finally {
+                if (settleJob === currentJob) {
+                    settleJob = null
+                    isSettlingToIdle = false
+                }
             }
         }
     }
 
     fun settleAfterRelease() {
-        if (currentIsRefreshing || isAwaitingRefreshStart || isCompleting || rawPullPx <= 0f) return
+        releaseFallbackJob?.cancel()
+        releaseFallbackJob = null
+        if (currentIsRefreshing || isAwaitingRefreshStart || isCompleting) return
+        if (!needsSettle && rawPullPx <= 0f && visualPullPx <= 0.5f) return
+
         val reached = hasReachedThreshold || visualPullPx >= triggerThresholdPx
-        rawPullPx = 0f
+        needsSettle = false
         hasReachedThreshold = false
         if (reached) {
+            rawPullPx = 0f
             isAwaitingRefreshStart = true
             animateVisualTo(maxVisualPullPx)
             currentOnRefresh()
             // 兜底：若回调未在短时间内把 isRefreshing 置为 true，则平滑收回指示器避免悬空
             scope.launch {
                 delay(350L)
-                if (isAwaitingRefreshStart && !currentIsRefreshing && !isCompleting && rawPullPx == 0f) {
+                if (isAwaitingRefreshStart && !currentIsRefreshing && !isCompleting && !needsSettle) {
                     isAwaitingRefreshStart = false
-                    animateVisualTo(0f, resetRawOnFinish = true)
+                    animateVisualTo(0f, resetRawOnFinish = true, syncRawWithVisual = true)
                 }
             }
         } else {
-            animateVisualTo(0f, resetRawOnFinish = true)
+            // 回弹过程中通过反函数同步 rawPullPx 与 visualPullPx，避免中途接手或残余帧导致瞬间归零闪现回顶
+            animateVisualTo(0f, resetRawOnFinish = true, syncRawWithVisual = true)
+        }
+    }
+
+    fun scheduleReleaseFallback() {
+        releaseFallbackJob?.cancel()
+        releaseFallbackJob = scope.launch {
+            val currentJob = coroutineContext[Job]
+            try {
+                // 等待两帧让 Draggable/Scrollable 协程先按序排空通道中的 DragDelta 与 DragStopped(onPreFling)
+                withFrameNanos { }
+                withFrameNanos { }
+                if (
+                    !isPointerPressed &&
+                    !currentIsRefreshing &&
+                    !isAwaitingRefreshStart &&
+                    !isCompleting &&
+                    (needsSettle || (visualPullPx > 0.5f && !isSettlingToIdle))
+                ) {
+                    settleAfterRelease()
+                }
+            } finally {
+                if (releaseFallbackJob === currentJob) {
+                    releaseFallbackJob = null
+                }
+            }
         }
     }
 
@@ -190,19 +264,29 @@ fun AppPullToRefresh(
             wasRefreshing = true
             isCompleting = false
             isAwaitingRefreshStart = false
+            isSettlingToIdle = false
+            needsSettle = false
+            releaseFallbackJob?.cancel()
+            releaseFallbackJob = null
             rawPullPx = 0f
             hasReachedThreshold = false
             animateVisualTo(maxVisualPullPx)
         } else if (wasRefreshing) {
             wasRefreshing = false
             isAwaitingRefreshStart = false
+            isSettlingToIdle = false
+            needsSettle = false
+            releaseFallbackJob?.cancel()
+            releaseFallbackJob = null
             rawPullPx = 0f
             hasReachedThreshold = false
             settleJob?.cancel()
+            settleJob = null
             isCompleting = true
             completeAnimProgress = 0f
             val startVisual = visualPullPx.coerceAtLeast(0f)
             settleJob = scope.launch {
+                val currentJob = coroutineContext[Job]
                 try {
                     Animatable(0f).animateTo(
                         targetValue = 1f,
@@ -218,12 +302,15 @@ fun AppPullToRefresh(
                     completeAnimProgress = 1f
                     visualPullPx = 0f
                     isCompleting = false
+                    if (settleJob === currentJob) {
+                        settleJob = null
+                    }
                 }
             }
-        } else if (rawPullPx == 0f && !isCompleting) {
+        } else if (!needsSettle && rawPullPx == 0f && !isCompleting) {
             isAwaitingRefreshStart = false
             if (visualPullPx > 0.5f) {
-                animateVisualTo(0f, resetRawOnFinish = true)
+                animateVisualTo(0f, resetRawOnFinish = true, syncRawWithVisual = true)
             } else {
                 visualPullPx = 0f
             }
@@ -234,7 +321,14 @@ fun AppPullToRefresh(
         object : NestedScrollConnection {
             private fun applyPullDelta(deltaY: Float) {
                 settleJob?.cancel()
-                val nextRaw = (rawPullPx + deltaY).coerceIn(0f, maxRawPullPx)
+                settleJob = null
+                isSettlingToIdle = false
+                val currentRaw = if (rawPullPx > 0f || visualPullPx <= 0f) {
+                    rawPullPx
+                } else {
+                    calculateRawPullForVisualOffset(visualPullPx, maxVisualPullPx, maxRawPullPx)
+                }
+                val nextRaw = (currentRaw + deltaY).coerceIn(0f, maxRawPullPx)
                 rawPullPx = nextRaw
                 val nextVisual = calculateDampedPullOffset(nextRaw, maxVisualPullPx, maxRawPullPx)
                 visualPullPx = nextVisual
@@ -243,6 +337,10 @@ fun AppPullToRefresh(
                     hapticFeedback.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                 }
                 hasReachedThreshold = reached
+                needsSettle = nextVisual > 0f
+                if (!isPointerPressed && nextVisual > 0f) {
+                    scheduleReleaseFallback()
+                }
             }
 
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -280,29 +378,42 @@ fun AppPullToRefresh(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (!currentIsRefreshing && !isAwaitingRefreshStart && !isCompleting && rawPullPx > 0f) {
-                    settleAfterRelease()
-                    return available
+                releaseFallbackJob?.cancel()
+                releaseFallbackJob = null
+                if (currentIsRefreshing || isAwaitingRefreshStart || isCompleting) {
+                    return Velocity.Zero
+                }
+                if (needsSettle || visualPullPx > 0.5f) {
+                    if (needsSettle || !isSettlingToIdle) {
+                        settleAfterRelease()
+                    }
+                    return Velocity(0f, available.y)
                 }
                 return Velocity.Zero
             }
         }
     }
 
-    // 兜底监听手指真正抬起（仅 Release 事件）：防止极慢松手未触发 onPreFling 时指示器悬空
-    val releaseGuardModifier = Modifier.pointerInput(Unit) {
+    // 兜底监听手指抬起：不与 Draggable 协程通道抢跑，而是延迟两帧作为未触发 onPreFling 时的安全网
+    val releaseGuardModifier = Modifier.pointerInput(maxVisualPullPx, maxRawPullPx, triggerThresholdPx) {
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Final)
-                if (
-                    event.type == PointerEventType.Release &&
-                    event.changes.none { it.pressed } &&
-                    rawPullPx > 0f &&
-                    !currentIsRefreshing &&
-                    !isAwaitingRefreshStart &&
-                    !isCompleting
-                ) {
-                    settleAfterRelease()
+                val anyPressed = event.changes.any { it.pressed }
+                if (anyPressed) {
+                    isPointerPressed = true
+                    releaseFallbackJob?.cancel()
+                    releaseFallbackJob = null
+                } else if (isPointerPressed) {
+                    isPointerPressed = false
+                    if (
+                        !currentIsRefreshing &&
+                        !isAwaitingRefreshStart &&
+                        !isCompleting &&
+                        (needsSettle || (visualPullPx > 0.5f && !isSettlingToIdle))
+                    ) {
+                        scheduleReleaseFallback()
+                    }
                 }
             }
         }
@@ -311,7 +422,7 @@ fun AppPullToRefresh(
     val phase = when {
         isCompleting -> PullRefreshPhase.RefreshComplete
         isRefreshing || isAwaitingRefreshStart -> PullRefreshPhase.Refreshing
-        rawPullPx > 0f && (hasReachedThreshold || visualPullPx >= triggerThresholdPx) -> PullRefreshPhase.ThresholdReached
+        !isSettlingToIdle && needsSettle && (hasReachedThreshold || visualPullPx >= triggerThresholdPx) -> PullRefreshPhase.ThresholdReached
         rawPullPx > 0f || visualPullPx > 0.5f -> PullRefreshPhase.Pulling
         else -> PullRefreshPhase.Idle
     }

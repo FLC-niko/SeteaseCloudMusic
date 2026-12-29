@@ -32,4 +32,22 @@ class PullToRefreshDampingTest {
         assertEquals(maxPull, calculateDampedPullOffset(5_000f, maxPull, maxRawPull), 1e-4f)
         assertEquals(maxPull, calculateDampedPullOffset(50_000f, maxPull, maxRawPull), 1e-4f)
     }
+
+    @Test
+    fun `inverse damping recovers raw pull accurately across full range`() {
+        val maxPull = 168f
+        val maxRawPull = 360f
+        assertEquals(0f, calculateRawPullForVisualOffset(0f, maxPull, maxRawPull), 1e-4f)
+        assertEquals(0f, calculateRawPullForVisualOffset(-20f, maxPull, maxRawPull), 1e-4f)
+        assertEquals(0f, calculateRawPullForVisualOffset(50f, 0f, maxRawPull), 1e-4f)
+        assertEquals(0f, calculateRawPullForVisualOffset(50f, maxPull, 0f), 1e-4f)
+
+        val rawSamples = listOf(0f, 12f, 45f, 120f, 180f, 275f, 360f)
+        for (raw in rawSamples) {
+            val visual = calculateDampedPullOffset(raw, maxPull, maxRawPull)
+            val recoveredRaw = calculateRawPullForVisualOffset(visual, maxPull, maxRawPull)
+            assertEquals("Expected inverse(damped($raw)) == $raw", raw, recoveredRaw, 1e-2f)
+        }
+        assertEquals(maxRawPull, calculateRawPullForVisualOffset(maxPull * 2f, maxPull, maxRawPull), 1e-3f)
+    }
 }
