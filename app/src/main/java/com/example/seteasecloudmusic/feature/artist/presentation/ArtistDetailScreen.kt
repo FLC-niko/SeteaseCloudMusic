@@ -638,34 +638,11 @@ fun ArtistDetailScreen(
                                 .padding(
                                     start = 20.dp,
                                     end = 20.dp,
-                                    top = statusBarHeight + 16.dp,
+                                    top = statusBarHeight + 68.dp,
                                     bottom = bottom + 20.dp
                                 ),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                LiquidGlassCircleButton(
-                                    onClick = onClose,
-                                    backdrop = artistBackdrop,
-                                    size = 38.dp,
-                                    isDarkSurface = isDark,
-                                    contentDescription = "返回"
-                                ) {
-                                    Icon(
-                                        imageVector = MiuixIcons.Back,
-                                        contentDescription = null,
-                                        tint = ArtistPrimaryText,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = "艺人",
-                                    color = ArtistPrimaryText,
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
                             // 左栏封面卡片使用 24dp 超椭圆裁切
                             Box(Modifier.squircleClip(24.dp)) {
                                 ArtistHeroSection(
@@ -685,18 +662,54 @@ fun ArtistDetailScreen(
                     secondary = works
                 )
             }
-            if (splitBlurAlpha > 0.005f) {
-                ProgressiveTopBlur(
-                    backdrop = artistBackdrop,
-                    // 分栏顶栏模糊总高度及三段模糊半径（dp）
-                    totalHeight = statusBarHeight + 28.dp,
-                    statusBarHeight = statusBarHeight,
-                    alphaProvider = { splitBlurAlpha },
-                    deepBlurRadius = 20.dp,
-                    mediumBlurRadius = 10.dp,
-                    shallowBlurRadius = 4.dp,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
+            // 分栏顶栏渐进模糊与悬浮返回按钮必须位于 layerBackdrop(artistBackdrop) 外部作为同级浮层，
+            // 否则 LiquidGlassCircleButton 采样自身所在的 artistBackdrop 会触发 RenderNode 循环引用导致 RenderThread 栈溢出闪退。
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+            ) {
+                if (splitBlurAlpha > 0.005f) {
+                    ProgressiveTopBlur(
+                        backdrop = artistBackdrop,
+                        totalHeight = statusBarHeight + 82.dp,
+                        statusBarHeight = statusBarHeight,
+                        alphaProvider = { splitBlurAlpha },
+                        deepBlurRadius = 20.dp,
+                        mediumBlurRadius = 10.dp,
+                        shallowBlurRadius = 4.dp,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalCutoutSafePadding()
+                        .padding(start = 20.dp, end = 20.dp, top = statusBarHeight + 12.dp)
+                ) {
+                    LiquidGlassCircleButton(
+                        onClick = onClose,
+                        backdrop = artistBackdrop,
+                        size = 38.dp,
+                        isDarkSurface = isDark,
+                        contentDescription = "返回"
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Back,
+                            contentDescription = null,
+                            tint = ArtistPrimaryText,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "艺人",
+                        color = ArtistPrimaryText,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         } else {
             Box(
