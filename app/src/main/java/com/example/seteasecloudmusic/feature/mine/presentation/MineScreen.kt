@@ -61,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import com.example.seteasecloudmusic.R
 import androidx.compose.ui.draw.clip
 import com.example.seteasecloudmusic.core.download.DownloadStatus
@@ -163,6 +164,7 @@ fun MineScreen(
     modifier: Modifier = Modifier,
     lazyListState: LazyListState = rememberLazyListState(),
     isForeground: Boolean = true,
+    onShufflePlayLiked: () -> Unit = {},
     @Suppress("UNUSED_PARAMETER") onSetScanDirectories: (List<String>) -> Unit = {},
     @Suppress("UNUSED_PARAMETER") onSetDownloadDirectory: (String) -> Unit = {},
     onTrackLikedChanged: ((Track, Boolean) -> Unit)? = null,
@@ -386,6 +388,8 @@ fun MineScreen(
                                     backdrop = mineBackdrop,
                                     playlist = uiState.likedPlaylist,
                                     onClick = { uiState.likedPlaylist?.let(handlePlaylistClick) },
+                                    onShufflePlayClick = onShufflePlayLiked,
+                                    isShuffleLoading = uiState.isShufflingLikedPlaylist,
                                     largeCard = mineMetrics.useLargeHeroCards,
                                     fillHeight = mineMetrics.useLargeHeroCards,
                                     compact = mineMetrics.compactCards,
@@ -510,6 +514,8 @@ fun MineScreen(
                                                 backdrop = mineBackdrop,
                                                 playlist = uiState.likedPlaylist,
                                                 onClick = { uiState.likedPlaylist?.let(handlePlaylistClick) },
+                                                onShufflePlayClick = onShufflePlayLiked,
+                                                isShuffleLoading = uiState.isShufflingLikedPlaylist,
                                                 largeCard = true,
                                                 fillHeight = true,
                                                 showTrackCountSubtitle = true
@@ -541,7 +547,9 @@ fun MineScreen(
                                         LikedSongsHeroCard(
                                             backdrop = mineBackdrop,
                                             playlist = uiState.likedPlaylist,
-                                            onClick = { uiState.likedPlaylist?.let(handlePlaylistClick) }
+                                            onClick = { uiState.likedPlaylist?.let(handlePlaylistClick) },
+                                            onShufflePlayClick = onShufflePlayLiked,
+                                            isShuffleLoading = uiState.isShufflingLikedPlaylist
                                         )
                                     }
                                 }
@@ -1281,6 +1289,8 @@ private fun LikedSongsHeroCard(
     backdrop: Backdrop,
     playlist: UserPlaylist?,
     onClick: () -> Unit,
+    onShufflePlayClick: () -> Unit,
+    isShuffleLoading: Boolean = false,
     largeCard: Boolean = false,
     compact: Boolean = false,
     fillHeight: Boolean = false,
@@ -1373,20 +1383,13 @@ private fun LikedSongsHeroCard(
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(MineAccentRed.copy(alpha = 0.92f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_mini_play),
-                            contentDescription = "播放我喜欢的音乐",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                    LikedSongsShufflePlayButton(
+                        size = 46.dp,
+                        iconSize = 24.dp,
+                        enabled = playlist != null,
+                        isLoading = isShuffleLoading,
+                        onClick = onShufflePlayClick
+                    )
                 }
             }
         } else {
@@ -1448,21 +1451,58 @@ private fun LikedSongsHeroCard(
                         )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(if (compact) 38.dp else 44.dp) // 卡片右侧播放按钮直径
-                        .clip(CircleShape)
-                        .background(MineAccentRed.copy(alpha = 0.92f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_mini_play),
-                        contentDescription = "播放我喜欢的音乐",
-                        tint = Color.White,
-                        modifier = Modifier.size(if (compact) 20.dp else 24.dp)
-                    )
-                }
+                LikedSongsShufflePlayButton(
+                    size = if (compact) 38.dp else 44.dp, // 卡片右侧播放按钮直径
+                    iconSize = if (compact) 20.dp else 24.dp,
+                    enabled = playlist != null,
+                    isLoading = isShuffleLoading,
+                    onClick = onShufflePlayClick
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun LikedSongsShufflePlayButton(
+    size: Dp,
+    iconSize: Dp,
+    enabled: Boolean,
+    isLoading: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .bouncyClickable(
+                enabled = enabled,
+                pressedScale = BouncyClickableDefaults.CompactPressedScale,
+                role = Role.Button,
+                onClickLabel = "全部随机播放我喜欢的音乐",
+                onClick = {
+                    if (!isLoading) {
+                        onClick()
+                    }
+                }
+            )
+            .clip(CircleShape)
+            .background(MineAccentRed.copy(alpha = if (enabled) 0.92f else 0.55f))
+            .testTag("mine_liked_shuffle_play_button"),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isLoading) {
+            AppLoadingIndicator(
+                color = Color.White,
+                strokeWidth = 2.dp,
+                size = iconSize - 2.dp
+            )
+        } else {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_mini_play),
+                contentDescription = "全部随机播放我喜欢的音乐",
+                tint = Color.White,
+                modifier = Modifier.size(iconSize)
+            )
         }
     }
 }

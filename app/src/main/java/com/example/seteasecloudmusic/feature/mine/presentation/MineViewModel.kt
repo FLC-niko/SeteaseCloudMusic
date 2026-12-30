@@ -10,6 +10,7 @@ import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
 import com.example.seteasecloudmusic.core.auth.AuthSession
 import com.example.seteasecloudmusic.core.auth.AuthStateProvider
 import com.example.seteasecloudmusic.core.player.FavoriteTracksManager
+import com.example.seteasecloudmusic.core.player.PlaybackMode
 import com.example.seteasecloudmusic.feature.mine.domain.model.PlaylistDetail
 import com.example.seteasecloudmusic.feature.mine.domain.model.UserPlaylist
 import com.example.seteasecloudmusic.feature.mine.domain.repository.MineRepository
@@ -56,6 +57,7 @@ data class MineUiState(
     val selectedTab: MinePlaylistTab = MinePlaylistTab.CREATED,
     val activePlaylistDetail: PlaylistDetail? = null,
     val isLoadingDetail: Boolean = false,
+    val isShufflingLikedPlaylist: Boolean = false,
     val errorMessage: String? = null
 ) {
     val localPlaylist: UserPlaylist
@@ -96,6 +98,8 @@ class MineViewModel @Inject constructor(
     private var playlistRequestId = 0L
     private var playlistDetailJob: Job? = null
     private var playlistDetailRequestId = 0L
+    private var likedShufflePlayJob: Job? = null
+    private var likedShuffleRequestId = 0L
     // 标记是否已启动“我的”页后台同步与本地曲库扫描，避免冷启动首帧抢占 CPU 与磁盘 IO
     private var hasStartedBackgroundWarmup = false
     private var pendingWarmupUserId: Long? = null
@@ -115,6 +119,9 @@ class MineViewModel @Inject constructor(
                     playlistDetailJob?.cancel()
                     playlistDetailJob = null
                     playlistDetailRequestId += 1L
+                    likedShufflePlayJob?.cancel()
+                    likedShufflePlayJob = null
+                    likedShuffleRequestId += 1L
                     playlistDetailCache.clear()
                 }
 
@@ -128,6 +135,7 @@ class MineViewModel @Inject constructor(
                         isLoading = session?.isLoggedIn == true && session.userId != null,
                         isRefreshing = false,
                         isLoadingDetail = if (userChanged) false else it.isLoadingDetail,
+                        isShufflingLikedPlaylist = if (userChanged) false else it.isShufflingLikedPlaylist,
                         errorMessage = if (userChanged) null else it.errorMessage
                     )
                 }
@@ -602,6 +610,145 @@ class MineViewModel @Inject constructor(
     }
 
     /**
+     * 点击“我的”页红心歌单卡片右侧播放按钮：以随机播放模式打乱并播放“我喜欢的音乐”全部曲目。
+     * 若已有完整本地缓存则零等待直接开播并在后台静默同步最新曲目；否则先拉取完整歌单再随机起播。
+     */
+    fun shufflePlayLikedPlaylist() {
+        val playlist = _uiState.value.likedPlaylist ?: return
+        if (likedShufflePlayJob?.isActive == true && _uiState.value.isShufflingLikedPlaylist) {
+            return
+        }
+
+        likedShufflePlayJob?.cancel()
+        val requestId = ++likedShuffleRequestId
+        val queueSource = MusicPlayerController.playlistQueueSource(playlist.id)
+
+        likedShufflePlayJob = viewModelScope.launch {
+            val inMemoryCached = playlistDetailCache[playlist.id]
+            val cachedDetail = inMemoryCached ?: getPlaylistDetailUseCase.getCachedFull(playlist.id)
+            if (!isActive || requestId != likedShuffleRequestId || _uiState.value.likedPlaylist?.id != playlist.id) {
+                return@launch
+            }
+
+            val cachedTracks = filterLikedPlaylistTracks(cachedDetail?.tracks.orEmpty())
+            val hasFullCache = isFullLikedPlaylistCache(
+                tracks = cachedTracks,
+                expectedCount = playlist.trackCount
+            )
+
+            if (hasFullCache) {
+                if (inMemoryCached == null && cachedDetail != null) {
+                    playlistDetailCache[playlist.id] = cachedDetail.copy(
+                        tracks = cachedTracks,
+                        trackCount = cachedTracks.size
+                    )
+                }
+                musicPlayerController.replaceQueueAndPlay(
+                    tracks = cachedTracks.shuffled(),
+                    startIndex = 0,
+                    queueSource = queueSource,
+                    playbackMode = PlaybackMode.SHUFFLE
+                )
+                // 后台静默同步完整歌单，若有新增/移除红心曲目则无感补齐播放队列
+                val refreshResult = getPlaylistDetailUseCase(playlist.id)
+                if (!isActive || requestId != likedShuffleRequestId || _uiState.value.likedPlaylist?.id != playlist.id) {
+                    return@launch
+                }
+                refreshResult.onSuccess { detail ->
+                    val finalTracks = filterLikedPlaylistTracks(detail.tracks)
+                    val finalDetail = detail.copy(
+                        tracks = finalTracks,
+                        trackCount = finalTracks.size
+                    )
+                    playlistDetailCache[playlist.id] = finalDetail
+                    mineRepository.saveFullPlaylistDetail(finalDetail)
+                    syncLikedPlaylistState(playlist.id, finalDetail)
+                    if (finalTracks.isNotEmpty()) {
+                        musicPlayerController.upgradeQueueIfMatchingSource(queueSource, finalTracks)
+                    }
+                }
+                return@launch
+            }
+
+            _uiState.update { it.copy(isShufflingLikedPlaylist = true) }
+            try {
+                val result = getPlaylistDetailUseCase(playlist.id)
+                if (!isActive || requestId != likedShuffleRequestId || _uiState.value.likedPlaylist?.id != playlist.id) {
+                    return@launch
+                }
+                result.fold(
+                    onSuccess = { detail ->
+                        val finalTracks = filterLikedPlaylistTracks(detail.tracks)
+                        val finalDetail = detail.copy(
+                            tracks = finalTracks,
+                            trackCount = finalTracks.size
+                        )
+                        playlistDetailCache[playlist.id] = finalDetail
+                        mineRepository.saveFullPlaylistDetail(finalDetail)
+                        syncLikedPlaylistState(playlist.id, finalDetail)
+                        if (finalTracks.isNotEmpty()) {
+                            musicPlayerController.replaceQueueAndPlay(
+                                tracks = finalTracks.shuffled(),
+                                startIndex = 0,
+                                queueSource = queueSource,
+                                playbackMode = PlaybackMode.SHUFFLE
+                            )
+                        }
+                    },
+                    onFailure = {
+                        if (cachedTracks.isNotEmpty()) {
+                            musicPlayerController.replaceQueueAndPlay(
+                                tracks = cachedTracks.shuffled(),
+                                startIndex = 0,
+                                queueSource = queueSource,
+                                playbackMode = PlaybackMode.SHUFFLE
+                            )
+                        } else if (!networkMonitor.checkOnlineStatus()) {
+                            networkMonitor.requestOfflineDialog(
+                                title = "网络连接已断开",
+                                description = "加载我喜欢的音乐失败，请检查网络设置后重试。"
+                            )
+                        }
+                    }
+                )
+            } finally {
+                if (requestId == likedShuffleRequestId) {
+                    _uiState.update { it.copy(isShufflingLikedPlaylist = false) }
+                }
+            }
+        }
+    }
+
+    private fun filterLikedPlaylistTracks(tracks: List<Track>): List<Track> {
+        val likedIdsReady = FavoriteTracksManager.likedTrackIds.value.isNotEmpty()
+        val filtered = if (likedIdsReady) {
+            tracks.filter { FavoriteTracksManager.isLiked(it.id) }
+        } else {
+            tracks
+        }
+        return filtered.distinctBy { it.id }
+    }
+
+    private fun syncLikedPlaylistState(playlistId: Long, detail: PlaylistDetail) {
+        _uiState.update { current ->
+            val updatedLiked = if (current.likedPlaylist?.id == playlistId) {
+                current.likedPlaylist.copy(trackCount = detail.tracks.size)
+            } else {
+                current.likedPlaylist
+            }
+            val updatedActive = if (current.activePlaylistDetail?.id == playlistId) {
+                detail
+            } else {
+                current.activePlaylistDetail
+            }
+            current.copy(
+                likedPlaylist = updatedLiked,
+                activePlaylistDetail = updatedActive
+            )
+        }
+    }
+
+    /**
      * 当某首歌曲在列表/菜单中触发喜欢/取消喜欢时，动态同步当前打开歌单与我喜欢的音乐数据
      */
     fun onTrackLikedChanged(track: Track, willBeLiked: Boolean) {
@@ -833,6 +980,17 @@ class MineViewModel @Inject constructor(
                 createdPlaylists = updatedCreated,
                 activePlaylistDetail = updatedActive
             )
+        }
+    }
+
+    companion object {
+        private const val LIKED_PREVIEW_TRACK_LIMIT = 20
+
+        /** 判断本地缓存是否已覆盖“我喜欢的音乐”完整曲目，而非仅首屏 20 首预览。 */
+        internal fun isFullLikedPlaylistCache(tracks: List<Track>, expectedCount: Int): Boolean {
+            if (tracks.isEmpty()) return false
+            if (expectedCount <= 0) return true
+            return tracks.size >= expectedCount || tracks.size > LIKED_PREVIEW_TRACK_LIMIT
         }
     }
 }

@@ -555,7 +555,8 @@ class MusicPlayerController @Inject constructor(
     fun replaceQueueAndPlay(
         tracks: List<Track>,
         startIndex: Int = 0,
-        queueSource: String? = null
+        queueSource: String? = null,
+        playbackMode: PlaybackMode? = null
     ) {
         val snapshot = tracks.toList()
         if (snapshot.isEmpty()) {
@@ -583,7 +584,8 @@ class MusicPlayerController @Inject constructor(
                 currentQueueIndex = startIndex,
                 currentPositionMs = 0,
                 errorMessage = null,
-                queueSource = queueSource
+                queueSource = queueSource,
+                playbackMode = playbackMode ?: it.playbackMode
             )
         }
 

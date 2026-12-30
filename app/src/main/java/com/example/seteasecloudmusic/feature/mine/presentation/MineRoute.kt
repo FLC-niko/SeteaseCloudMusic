@@ -33,6 +33,7 @@ fun MineRoute(
         onCloseDetail = viewModel::closePlaylistDetail,
         onPlayTrack = viewModel::playTrack,
         onPlayAll = viewModel::playAll,
+        onShufflePlayLiked = viewModel::shufflePlayLikedPlaylist,
         onScanLocal = viewModel::scanLocalMusic,
         onSetLocalDirectory = viewModel::setLocalDirectoryAndScan,
         onSetScanDirectories = viewModel::setScanDirectoriesAndScan,
