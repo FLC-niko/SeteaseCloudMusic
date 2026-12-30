@@ -21,11 +21,20 @@ data class ArtistSongItemResponse(
     val artists: List<ArtistSongArtistResponse> = emptyList(),
     @SerializedName("al")
     val album: ArtistSongAlbumResponse? = null,
+    val privilege: ArtistSongPrivilegeResponse? = null,
     val h: ArtistSongQualityResponse? = null,
     val m: ArtistSongQualityResponse? = null,
     val l: ArtistSongQualityResponse? = null,
     val sq: ArtistSongQualityResponse? = null,
     val hr: ArtistSongQualityResponse? = null
+)
+
+data class ArtistSongPrivilegeResponse(
+    val st: Int? = null,
+    val pl: Long? = null,
+    val fee: Int? = null,
+    val dl: Long? = null,
+    val fl: Long? = null
 )
 
 data class ArtistSongArtistResponse(
@@ -41,7 +50,8 @@ data class ArtistSongAlbumResponse(
     val id: Long? = null,
     val name: String? = null,
     @SerializedName("picUrl")
-    val coverUrl: String? = null
+    val coverUrl: String? = null,
+    val publishTime: Long? = null
 )
 
 data class ArtistSongQualityResponse(
@@ -70,7 +80,11 @@ data class ArtistAlbumItemResponse(
     val size: Int? = null,
     val publishTime: Long? = null,
     val description: String? = null,
-    val artist: ArtistSongArtistResponse? = null
+    val type: String? = null,
+    val subType: String? = null,
+    val company: String? = null,
+    val artist: ArtistSongArtistResponse? = null,
+    val artists: List<ArtistSongArtistResponse> = emptyList()
 )
 
 /**
@@ -125,10 +139,15 @@ data class ArtistProfileResponse(
     val picUrl: String? = null,
     @SerializedName("cover")
     val coverUrl: String? = null,
+    val avatar: String? = null,
     val musicSize: Int? = null,
     val albumSize: Int? = null,
     val mvSize: Int? = null,
-    val alias: List<String> = emptyList()
+    val alias: List<String> = emptyList(),
+    val transNames: List<String> = emptyList(),
+    val briefDesc: String? = null,
+    val identities: List<String> = emptyList(),
+    val identifyTag: List<String> = emptyList()
 )
 
 /**

@@ -11,7 +11,11 @@ data class ArtistDetailInfo(
     val albumCount: Int?,
     val mvCount: Int?,
     val userId: Long? = null,
-    val alias: String? = null
+    val alias: String? = null,
+    val avatarUrl: String? = null,
+    val transName: String? = null,
+    val briefDesc: String? = null,
+    val identifyTags: List<String> = emptyList()
 )
 
 /** 歌手百科与分段经历。 */
@@ -25,12 +29,45 @@ data class ArtistDescriptionSection(
     val content: String
 )
 
+/**
+ * 艺人发行作品分类（对应 Apple Music 艺人页：专辑 / 单曲与 EP / 现场专辑）。
+ */
+enum class ArtistReleaseCategory {
+    /** 正式专辑（含录音室专辑、精选集等非现场专辑） */
+    ALBUM,
+    /** 单曲与 EP（Single / EP，含现场单曲） */
+    SINGLE_AND_EP,
+    /** 现场专辑（演唱会实录、现场专辑与现场 EP） */
+    LIVE
+}
+
 data class ArtistAlbum(
     val id: Long,
     val title: String,
     val coverUrl: String?,
     val publishYear: Int?,
-    val trackCount: Int?
+    val trackCount: Int?,
+    val publishTimeMs: Long? = null,
+    val rawType: String? = null,
+    val rawSubType: String? = null,
+    val category: ArtistReleaseCategory = ArtistReleaseCategory.ALBUM,
+    val primaryArtistId: Long? = null,
+    val artistIds: List<Long> = emptyList(),
+    val isPrimaryArtist: Boolean = true
+)
+
+/**
+ * 歌手已分离分类的发行目录，直接对应 Apple Music 艺人页的
+ * 「最新发行」「专辑」「单曲与 EP」「现场专辑」四个发行区块。
+ */
+data class ArtistDiscography(
+    val latestRelease: ArtistAlbum? = null,
+    val studioAlbums: List<ArtistAlbum> = emptyList(),
+    val singlesAndEps: List<ArtistAlbum> = emptyList(),
+    val liveAlbums: List<ArtistAlbum> = emptyList(),
+    val allReleases: List<ArtistAlbum> = emptyList(),
+    val nextOffset: Int = 0,
+    val hasMore: Boolean = false
 )
 
 data class ArtistSummary(

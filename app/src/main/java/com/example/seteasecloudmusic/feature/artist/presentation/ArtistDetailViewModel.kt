@@ -9,12 +9,13 @@ import com.example.seteasecloudmusic.feature.artist.domain.model.ArtistAlbum
 import com.example.seteasecloudmusic.feature.artist.domain.model.ArtistDescription
 import com.example.seteasecloudmusic.feature.artist.domain.model.ArtistDetailInfo
 import com.example.seteasecloudmusic.feature.artist.domain.model.ArtistFavoritePlaylist
+import com.example.seteasecloudmusic.feature.artist.domain.model.ArtistReleaseClassifier
 import com.example.seteasecloudmusic.feature.artist.domain.model.ArtistSongOrder
 import com.example.seteasecloudmusic.feature.artist.domain.model.ArtistSummary
 import com.example.seteasecloudmusic.feature.artist.domain.usecase.GetAlbumDetailUseCase
-import com.example.seteasecloudmusic.feature.artist.domain.usecase.GetArtistAlbumsUseCase
 import com.example.seteasecloudmusic.feature.artist.domain.usecase.GetArtistDescriptionUseCase
 import com.example.seteasecloudmusic.feature.artist.domain.usecase.GetArtistDetailUseCase
+import com.example.seteasecloudmusic.feature.artist.domain.usecase.GetArtistDiscographyUseCase
 import com.example.seteasecloudmusic.feature.artist.domain.usecase.GetArtistFavoritePlaylistsUseCase
 import com.example.seteasecloudmusic.feature.artist.domain.usecase.GetArtistSongsUseCase
 import com.example.seteasecloudmusic.feature.artist.domain.usecase.GetArtistTopSongsUseCase
@@ -41,8 +42,19 @@ data class ArtistDetailUiState(
     val detail: ArtistDetailInfo? = null,
     val description: ArtistDescription? = null,
     val songs: List<Track> = emptyList(),
+    /** 1. 歌曲排行（热门 50 首，独立保存避免全量曲目分页混入） */
+    val topSongs: List<Track> = emptyList(),
     val songPublishYears: Map<Long, Int> = emptyMap(),
+    /** 全部发行作品（按发行时间降序，兼容现有专辑列表展示） */
     val albums: List<ArtistAlbum> = emptyList(),
+    /** 2. 最新发行（按 publishTime 降序、优先主艺人） */
+    val latestRelease: ArtistAlbum? = null,
+    /** 3. 专辑（正式专辑与精选集，不含现场专辑） */
+    val studioAlbums: List<ArtistAlbum> = emptyList(),
+    /** 4. 单曲与 EP（Single / EP） */
+    val singlesAndEps: List<ArtistAlbum> = emptyList(),
+    /** 5. 现场专辑（演唱会实录、现场专辑与现场 EP） */
+    val liveAlbums: List<ArtistAlbum> = emptyList(),
     val favoritePlaylists: List<ArtistFavoritePlaylist> = emptyList(),
     val similarArtists: List<ArtistSummary> = emptyList(),
     val songsOffset: Int = 0,
@@ -55,6 +67,9 @@ data class ArtistDetailUiState(
     val isAlbumsLoadingMore: Boolean = false,
     val similarAllLoaded: Boolean = false,
     val isSimilarLoadingMore: Boolean = false,
+    val isFavoritesLoading: Boolean = false,
+    val isSimilarLoading: Boolean = false,
+    val isDescriptionLoading: Boolean = false,
     val activePlaylistDetail: PlaylistDetail? = null,
     val isPlaylistDetailAlbum: Boolean = false,
     val isPlaylistDetailLoading: Boolean = false,
@@ -73,7 +88,7 @@ class ArtistDetailViewModel @Inject constructor(
     private val getArtistDescriptionUseCase: GetArtistDescriptionUseCase,
     private val getArtistTopSongsUseCase: GetArtistTopSongsUseCase,
     private val getArtistSongsUseCase: GetArtistSongsUseCase,
-    private val getArtistAlbumsUseCase: GetArtistAlbumsUseCase,
+    private val getArtistDiscographyUseCase: GetArtistDiscographyUseCase,
     private val getAlbumDetailUseCase: GetAlbumDetailUseCase,
     private val getArtistFavoritePlaylistsUseCase: GetArtistFavoritePlaylistsUseCase,
     private val getPlaylistDetailUseCase: GetPlaylistDetailUseCase,
@@ -89,10 +104,10 @@ class ArtistDetailViewModel @Inject constructor(
         const val HOT_PLAY_LIMIT = 50
         /** 加载更多歌曲时的单页拉取条数 */
         private const val SONGS_PAGE_LIMIT = 50
-        /** 首屏预加载的专辑条数 */
-        private const val ALBUMS_INITIAL_LIMIT = 15
-        /** 全部专辑弹窗加载更多时的单页拉取条数 */
-        private const val ALBUMS_PAGE_LIMIT = 30
+        /** 首屏预加载的发行条数（扩大至 100 条确保正式专辑、单曲与 EP、现场专辑首屏均有数据） */
+        private const val ALBUMS_INITIAL_LIMIT = 100
+        /** 加载更多发行时的单页拉取条数 */
+        private const val ALBUMS_PAGE_LIMIT = 100
         /** 虚拟热门歌单 ID 负向偏移基数（避免与真实歌单/专辑 ID 冲突） */
         private const val SYNTHETIC_HOT_PLAYLIST_OFFSET = 1_000_000L
         /** 虚拟专辑歌单 ID 负向偏移基数（避免与真实歌单/热门 ID 冲突） */
@@ -152,79 +167,157 @@ class ArtistDetailViewModel @Inject constructor(
             artistId = artistId,
             artistName = fallbackName,
             artistCoverUrl = fallbackCoverUrl,
-            isLoading = true
+            isLoading = true,
+            isFavoritesLoading = true,
+            isSimilarLoading = true,
+            isDescriptionLoading = true
         )
 
         initialLoadJob = viewModelScope.launch {
-            val detailAndFavoritesDeferred = async {
-                val detailResult = getArtistDetailUseCase(artistId)
-                val userId = detailResult.getOrNull()?.userId
-                val favoritesResult = if (userId != null) {
-                    getArtistFavoritePlaylistsUseCase(userId)
-                } else {
-                    Result.success(emptyList())
-                }
-                detailResult to favoritesResult
-            }
-            val descriptionDeferred = async { getArtistDescriptionUseCase(artistId) }
+            // 核心首屏三路并发：基础资料、热门 50 首、分类发行目录
+            val detailDeferred = async { getArtistDetailUseCase(artistId) }
             val topSongsDeferred = async { getArtistTopSongsUseCase(artistId) }
-            val albumsDeferred = async {
-                getArtistAlbumsUseCase(
+            val discographyDeferred = async {
+                getArtistDiscographyUseCase(
                     artistId = artistId,
                     limit = ALBUMS_INITIAL_LIMIT,
                     offset = 0
                 )
             }
-            val similarDeferred = async { getSimilarArtistsUseCase(artistId) }
 
-            val (detailResult, favoritesResult) = detailAndFavoritesDeferred.await()
-            val descriptionResult = descriptionDeferred.await()
+            // 次级区块独立异步加载，不阻塞首屏主内容渲染
+            launch {
+                val descriptionResult = getArtistDescriptionUseCase(artistId)
+                if (!isActive || requestId != artistRequestId) return@launch
+                val desc = descriptionResult.getOrNull()
+                _uiState.update { prev ->
+                    if (requestId != artistRequestId || prev.artistId != artistId) {
+                        prev
+                    } else {
+                        val effectiveDesc = when {
+                            desc != null && (desc.brief.isNotBlank() || desc.sections.isNotEmpty()) -> desc
+                            prev.description != null -> prev.description
+                            !prev.detail?.briefDesc.isNullOrBlank() -> ArtistDescription(
+                                brief = prev.detail.briefDesc.orEmpty(),
+                                sections = emptyList()
+                            )
+                            else -> desc
+                        }
+                        prev.copy(
+                            description = effectiveDesc,
+                            isDescriptionLoading = false
+                        )
+                    }
+                }
+            }
+
+            launch {
+                val userId = detailDeferred.await().getOrNull()?.userId
+                val favorites = if (userId != null) {
+                    getArtistFavoritePlaylistsUseCase(userId).getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                if (!isActive || requestId != artistRequestId) return@launch
+                _uiState.update { prev ->
+                    if (requestId != artistRequestId || prev.artistId != artistId) {
+                        prev
+                    } else {
+                        prev.copy(
+                            favoritePlaylists = favorites,
+                            isFavoritesLoading = false
+                        )
+                    }
+                }
+            }
+
+            launch {
+                val similarResult = getSimilarArtistsUseCase(artistId)
+                if (!isActive || requestId != artistRequestId) return@launch
+                val loaded = similarResult.isSuccess
+                val similarArtists = similarResult.getOrNull().orEmpty()
+                _uiState.update { prev ->
+                    if (requestId != artistRequestId || prev.artistId != artistId) {
+                        prev
+                    } else {
+                        prev.copy(
+                            similarArtists = if (loaded) similarArtists else prev.similarArtists,
+                            similarAllLoaded = loaded,
+                            isSimilarLoading = false
+                        )
+                    }
+                }
+            }
+
+            val detailResult = detailDeferred.await()
             val topSongsResult = topSongsDeferred.await()
-            val albumsResult = albumsDeferred.await()
-            val similarResult = similarDeferred.await()
+            val discographyResult = discographyDeferred.await()
 
             if (!isActive || requestId != artistRequestId) {
                 return@launch
             }
 
             val detail = detailResult.getOrNull()
-            val description = descriptionResult.getOrNull()
             val topSongs = topSongsResult.getOrNull()
             val songs = topSongs?.tracks.orEmpty()
-            val albumsPage = albumsResult.getOrNull()
-            val similarArtists = similarResult.getOrNull().orEmpty()
-            val favoritePlaylists = favoritesResult.getOrNull().orEmpty()
+            val discography = discographyResult.getOrNull()
+
+            // 当热门歌曲接口未返回单曲 publishTime 时，用已拉取到的专辑发行年份按 albumId 回填
+            val albumYearById = buildMap {
+                discography?.allReleases.orEmpty().forEach { album ->
+                    album.publishYear?.let { year -> put(album.id, year) }
+                }
+            }
+            val mergedSongPublishYears = buildMap {
+                putAll(topSongs?.publishYears.orEmpty())
+                songs.forEach { track ->
+                    if (!containsKey(track.id)) {
+                        albumYearById[track.album.id]?.let { year ->
+                            put(track.id, year)
+                        }
+                    }
+                }
+            }
+
+            val hasMoreSongs = detail?.musicCount?.let { total -> total > songs.size }
+                ?: (songs.size >= HOT_PLAY_LIMIT)
 
             val firstError = listOf(
                 detailResult.exceptionOrNull(),
                 topSongsResult.exceptionOrNull(),
-                albumsResult.exceptionOrNull()
+                discographyResult.exceptionOrNull()
             ).firstOrNull { it != null }?.toUserFriendlyMessage("加载歌手信息")
 
             _uiState.update { prev ->
                 if (requestId != artistRequestId || prev.artistId != artistId) {
                     prev
                 } else {
+                    val fallbackDesc = prev.description
+                        ?: detail?.briefDesc?.takeIf { it.isNotBlank() }?.let { brief ->
+                            ArtistDescription(brief = brief, sections = emptyList())
+                        }
                     prev.copy(
                         artistName = detail?.name ?: prev.artistName,
                         artistCoverUrl = detail?.coverUrl ?: prev.artistCoverUrl,
                         detail = detail,
-                        description = description,
+                        description = fallbackDesc,
                         songs = songs,
-                        songPublishYears = topSongs?.publishYears.orEmpty(),
-                        songsOffset = songs.size,
-                        songsHasMore = songs.size >= HOT_PLAY_LIMIT,
-                        songsAllLoaded = songs.size < HOT_PLAY_LIMIT,
-                        albums = albumsPage?.items ?: emptyList(),
-                        albumsOffset = albumsPage?.nextOffset ?: 0,
-                        albumsHasMore = albumsPage?.hasMore ?: false,
-                        albumsAllLoaded = !(albumsPage?.hasMore ?: false),
-                        favoritePlaylists = favoritePlaylists,
-                        // 首屏横向相似歌手卡片最多展示 12 位
-                        similarArtists = similarArtists.take(12),
-                        similarAllLoaded = true,
+                        topSongs = songs,
+                        songPublishYears = mergedSongPublishYears,
+                        // 全量分页续拉接口 `/artist/songs` 从 offset=0 开始合并去重，避免与 `/artist/top/song` 排序差异导致漏歌
+                        songsOffset = 0,
+                        songsHasMore = hasMoreSongs,
+                        songsAllLoaded = !hasMoreSongs,
+                        albums = discography?.allReleases ?: emptyList(),
+                        latestRelease = discography?.latestRelease,
+                        studioAlbums = discography?.studioAlbums ?: emptyList(),
+                        singlesAndEps = discography?.singlesAndEps ?: emptyList(),
+                        liveAlbums = discography?.liveAlbums ?: emptyList(),
+                        albumsOffset = discography?.nextOffset ?: 0,
+                        albumsHasMore = discography?.hasMore ?: false,
+                        albumsAllLoaded = !(discography?.hasMore ?: false),
                         isLoading = false,
-                        errorMessage = if (songs.isEmpty() && albumsPage == null && detail == null) firstError else null
+                        errorMessage = if (songs.isEmpty() && discography == null && detail == null) firstError else null
                     )
                 }
             }
@@ -262,8 +355,24 @@ class ArtistDetailViewModel @Inject constructor(
                 if (requestId != artistRequestId) return@onSuccess
                 _uiState.update { prev ->
                     val merged = (prev.songs + page.items).distinctBy { it.id }
+                    val albumYearById = buildMap {
+                        prev.albums.forEach { album ->
+                            album.publishYear?.let { year -> put(album.id, year) }
+                        }
+                    }
+                    val updatedPublishYears = buildMap {
+                        putAll(prev.songPublishYears)
+                        page.items.forEach { track ->
+                            if (!containsKey(track.id)) {
+                                albumYearById[track.album.id]?.let { year ->
+                                    put(track.id, year)
+                                }
+                            }
+                        }
+                    }
                     prev.copy(
                         songs = merged,
+                        songPublishYears = updatedPublishYears,
                         songsOffset = page.nextOffset,
                         songsHasMore = page.hasMore,
                         songsAllLoaded = !page.hasMore,
@@ -285,7 +394,10 @@ class ArtistDetailViewModel @Inject constructor(
 
     fun onOpenHotSongsPlaylistClick() {
         val state = _uiState.value
-        val hotTracks = state.songs.distinctBy { it.id }.take(HOT_PLAY_LIMIT)
+        val hotTracks = state.topSongs
+            .ifEmpty { state.songs }
+            .distinctBy { it.id }
+            .take(HOT_PLAY_LIMIT)
         if (hotTracks.isEmpty()) {
             onLoadAllSongsClick()
             return
@@ -311,6 +423,10 @@ class ArtistDetailViewModel @Inject constructor(
         }
     }
 
+    fun onLoadMoreReleasesClick() {
+        onLoadAllAlbumsClick()
+    }
+
     fun onLoadAllAlbumsClick() {
         val state = _uiState.value
         if (
@@ -327,7 +443,7 @@ class ArtistDetailViewModel @Inject constructor(
         albumsLoadMoreJob = viewModelScope.launch {
             _uiState.update { it.copy(isAlbumsLoadingMore = true) }
 
-            val result = getArtistAlbumsUseCase(
+            val result = getArtistDiscographyUseCase(
                 artistId = state.artistId,
                 limit = ALBUMS_PAGE_LIMIT,
                 offset = state.albumsOffset
@@ -340,12 +456,20 @@ class ArtistDetailViewModel @Inject constructor(
             result.onSuccess { page ->
                 if (requestId != artistRequestId) return@onSuccess
                 _uiState.update { prev ->
-                    val merged = (prev.albums + page.items).distinctBy { it.id }
+                    val repartitioned = ArtistReleaseClassifier.partition(
+                        releases = prev.albums + page.allReleases,
+                        nextOffset = page.nextOffset,
+                        hasMore = page.hasMore
+                    )
                     prev.copy(
-                        albums = merged,
-                        albumsOffset = page.nextOffset,
-                        albumsHasMore = page.hasMore,
-                        albumsAllLoaded = !page.hasMore,
+                        albums = repartitioned.allReleases,
+                        latestRelease = repartitioned.latestRelease,
+                        studioAlbums = repartitioned.studioAlbums,
+                        singlesAndEps = repartitioned.singlesAndEps,
+                        liveAlbums = repartitioned.liveAlbums,
+                        albumsOffset = repartitioned.nextOffset,
+                        albumsHasMore = repartitioned.hasMore,
+                        albumsAllLoaded = !repartitioned.hasMore,
                         isAlbumsLoadingMore = false,
                         errorMessage = null
                     )
@@ -364,7 +488,12 @@ class ArtistDetailViewModel @Inject constructor(
 
     fun onLoadAllSimilarArtistsClick() {
         val state = _uiState.value
-        if (state.artistId <= 0L || state.isSimilarLoadingMore || state.similarAllLoaded) {
+        if (
+            state.artistId <= 0L ||
+            state.isSimilarLoading ||
+            state.isSimilarLoadingMore ||
+            state.similarAllLoaded
+        ) {
             return
         }
 
@@ -383,6 +512,7 @@ class ArtistDetailViewModel @Inject constructor(
                     it.copy(
                         similarArtists = artists,
                         similarAllLoaded = true,
+                        isSimilarLoading = false,
                         isSimilarLoadingMore = false,
                         errorMessage = null
                     )
@@ -391,6 +521,7 @@ class ArtistDetailViewModel @Inject constructor(
                 if (requestId != artistRequestId) return@onFailure
                 _uiState.update {
                     it.copy(
+                        isSimilarLoading = false,
                         isSimilarLoadingMore = false,
                         errorMessage = throwable.toUserFriendlyMessage("加载相似歌手")
                     )
@@ -549,7 +680,9 @@ class ArtistDetailViewModel @Inject constructor(
      * 播放艺人热门 50 首（从第一首开始替换播放队列）。
      */
     fun onPlayFirstSongClick() {
-        val hot50 = _uiState.value.songs
+        val state = _uiState.value
+        val hot50 = state.topSongs
+            .ifEmpty { state.songs }
             .distinctBy { it.id }
             .take(HOT_PLAY_LIMIT)
         if (hot50.isEmpty()) return

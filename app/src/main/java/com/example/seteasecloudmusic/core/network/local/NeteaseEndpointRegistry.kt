@@ -68,7 +68,7 @@ internal class NeteaseEndpointRegistry(
         val data = JsonObject().apply {
             addProperty("id", q["id"].orEmpty())
             addProperty("private_cloud", "true")
-            addProperty("work_type", 1)
+            addProperty("work_type", q.intOrDefault("work_type", 1))
             addProperty("order", q["order"]?.ifBlank { null } ?: "hot")
             addProperty("offset", q.intOrDefault("offset", 0))
             addProperty("limit", q.intOrDefault("limit", 100))
