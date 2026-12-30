@@ -17,25 +17,35 @@ internal data class HomeLayoutMetrics(
     val tabletPortraitBannerHeight: Dp = 268.dp,
     val minSyncedPosterHeight: Dp = 260.dp,
     val posterTopOffset: Dp = 6.dp,
+    val favoriteRowsPerColumn: Int = 4,
     val favoriteCoverSize: Dp = 54.dp,
     val favoriteRowVerticalPadding: Dp = 8.dp,
     val rightSectionGap: Dp = 18.dp,
+    val minRightSectionGap: Dp = 10.dp,
     val bigCardWidth: Dp = 160.dp,
     val bigCardHeight: Dp = 215.dp,
-    val bigCardSpacing: Dp = 14.dp
+    val minBigCardHeight: Dp = 168.dp,
+    val maxBigCardHeight: Dp = 256.dp,
+    val maxBigCardWidth: Dp = 196.dp,
+    val bigCardSpacing: Dp = 14.dp,
+    val compactSectionHeaders: Boolean = false,
+    val tabletFillViewportHeight: Boolean = false
 )
 
 /**
  * 计算首页各形态尺寸：
  * - [ScreenLayoutMode.TABLET_LANDSCAPE]：左栏独立放「每日推荐」纵幅大海报（占 39%，上限 460dp），
- *   右栏上放「专属精选」、下放 5 张「推荐歌单」，使 5 张卡刚好铺满右栏并微滑、无右侧大块留白；
+ *   右栏上放「专属精选」、下放 5 张「推荐歌单」；结合真实顶底安全留白自适应行距与卡高，
+ *   让整页刚好填满顶栏下方至悬浮底栏上方的可视高度，不产生多余上滑余量（下拉刷新仍可用）；
  * - [ScreenLayoutMode.TABLET_PORTRAIT]：单列画报流，顶部横幅海报墙限高 240~288dp 避免首屏压占过多；
  * - [ScreenLayoutMode.PHONE_LANDSCAPE]：上排左海报 + 右精选等高同步，下排通栏推荐歌单；
  * - [ScreenLayoutMode.COMPACT_PORTRAIT]：经典单列全宽。
  */
 internal fun computeHomeLayoutMetrics(
     contentWidth: Dp,
-    contentHeight: Dp
+    contentHeight: Dp,
+    topInset: Dp = 106.dp,
+    bottomInset: Dp = 96.dp
 ): HomeLayoutMetrics {
     val safeW = contentWidth.coerceAtLeast(1.dp)
     val safeH = contentHeight.coerceAtLeast(1.dp)
@@ -48,26 +58,70 @@ internal fun computeHomeLayoutMetrics(
             val usableWidth = (safeW - horizontalMargin - columnGap).coerceAtLeast(1.dp)
             val leftWidth = (usableWidth * 0.39f).coerceIn(260.dp, 460.dp)
             val rightWidth = (safeW - horizontalMargin - columnGap - leftWidth).coerceAtLeast(240.dp)
-            // 高度 <= 780dp（如 4:3 平板横屏）收紧行距与卡高，让整页在一屏内稳稳停在悬浮底栏上方
-            val compactHeight = safeH <= 780.dp
+
+            val availableSpreadHeight = (safeH - topInset - bottomInset).coerceAtLeast(320.dp)
+            val favoriteRows = when {
+                availableSpreadHeight >= 490.dp -> 4
+                availableSpreadHeight >= 420.dp -> 3
+                else -> 2
+            }
+            // 按可用整页高度（490dp..690dp）平滑缩放封面与行距，兼顾小平板不溢出与大平板铺满无留白
+            val heightT = ((availableSpreadHeight - 490.dp) / 200.dp).coerceIn(0f, 1f)
+            val favoriteCoverSize = when (favoriteRows) {
+                4 -> (46f + 14f * heightT).dp
+                3 -> if (availableSpreadHeight >= 455.dp) 48.dp else 44.dp
+                else -> 44.dp
+            }
+            val favoriteRowVerticalPadding = when (favoriteRows) {
+                4 -> (4f + 6f * heightT).dp
+                3 -> if (availableSpreadHeight >= 455.dp) 5.dp else 3.dp
+                else -> 3.dp
+            }
+            val rightSectionGap = when (favoriteRows) {
+                4 -> (12f + 12f * heightT).dp
+                3 -> 12.dp
+                else -> 10.dp
+            }
+            val minRightSectionGap = 10.dp
+            val compactHeaders = availableSpreadHeight < 420.dp
+            val estimatedHeadersHeight = if (compactHeaders) 68.dp else 88.dp
+            val estimatedRowsHeight = (favoriteCoverSize + favoriteRowVerticalPadding * 2) * favoriteRows +
+                0.5.dp * (favoriteRows - 1)
+            val minBigCardHeight = if (compactHeaders) 152.dp else 168.dp
+            val maxBigCardHeight = 256.dp
+            val bigCardHeight = (availableSpreadHeight - estimatedHeadersHeight - estimatedRowsHeight - rightSectionGap)
+                .coerceIn(minBigCardHeight, maxBigCardHeight)
+            val baseCardWidth = when {
+                safeW >= 1160.dp -> 160.dp
+                safeW >= 920.dp -> 152.dp
+                else -> 144.dp
+            }
+            val maxBigCardWidth = 196.dp
+            val bigCardWidth = maxOf(
+                baseCardWidth,
+                (bigCardHeight * 0.75f).coerceIn(baseCardWidth, maxBigCardWidth)
+            )
             HomeLayoutMetrics(
                 mode = mode,
                 horizontalMargin = horizontalMargin,
                 columnGap = columnGap,
                 leftPosterWidth = leftWidth,
                 rightColumnWidth = rightWidth,
-                minSyncedPosterHeight = if (compactHeight) 440.dp else 480.dp,
-                posterTopOffset = 6.dp,
-                favoriteCoverSize = if (compactHeight) 50.dp else 54.dp,
-                favoriteRowVerticalPadding = if (compactHeight) 6.dp else 8.dp,
-                rightSectionGap = if (compactHeight) 14.dp else 20.dp,
-                bigCardWidth = when {
-                    safeW >= 1160.dp -> 160.dp
-                    safeW >= 920.dp -> 152.dp
-                    else -> 144.dp
-                },
-                bigCardHeight = if (compactHeight) 200.dp else 212.dp,
-                bigCardSpacing = if (safeW >= 1000.dp) 14.dp else 12.dp
+                minSyncedPosterHeight = availableSpreadHeight,
+                posterTopOffset = if (compactHeaders) 2.dp else 6.dp,
+                favoriteRowsPerColumn = favoriteRows,
+                favoriteCoverSize = favoriteCoverSize,
+                favoriteRowVerticalPadding = favoriteRowVerticalPadding,
+                rightSectionGap = rightSectionGap,
+                minRightSectionGap = minRightSectionGap,
+                bigCardWidth = bigCardWidth,
+                bigCardHeight = bigCardHeight,
+                minBigCardHeight = minBigCardHeight,
+                maxBigCardHeight = maxBigCardHeight,
+                maxBigCardWidth = maxBigCardWidth,
+                bigCardSpacing = if (safeW >= 1000.dp) 14.dp else 12.dp,
+                compactSectionHeaders = compactHeaders,
+                tabletFillViewportHeight = true
             )
         }
 

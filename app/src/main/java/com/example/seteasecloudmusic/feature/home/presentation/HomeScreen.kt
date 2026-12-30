@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredSize
@@ -97,6 +98,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -290,7 +292,45 @@ internal fun HomeScreenContent(
                     AmbientTopPinkBackground(baseColor = HomeBackground)
                 AdaptiveContent(modifier = Modifier.horizontalCutoutSafePadding()) {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val homeMetrics = computeHomeLayoutMetrics(maxWidth, maxHeight)
+                val density = LocalDensity.current
+                val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val tabletTopPadding = statusBarHeight + 8.dp
+                val tabletSpreadTopGap = 6.dp
+                val tabletTopInset = tabletTopPadding + AppleMusicTopBarDefaults.HeaderSpacerHeight + tabletSpreadTopGap
+                // 底部安全留白：与「我的」页双栏保持同一底边基准，精确避让单行悬浮底栏
+                val tabletBottomClearance = maxOf(bottomContentPadding, navBottomInset + 76.dp)
+                val tabletSpreadHeight = remember(
+                    constraints.maxHeight,
+                    tabletTopPadding,
+                    tabletSpreadTopGap,
+                    tabletBottomClearance,
+                    density
+                ) {
+                    with(density) {
+                        val topPx = tabletTopPadding.roundToPx()
+                        val headerPx = AppleMusicTopBarDefaults.HeaderSpacerHeight.roundToPx()
+                        val topGapPx = tabletSpreadTopGap.roundToPx()
+                        val bottomPx = tabletBottomClearance.roundToPx()
+                        val exactPx = (constraints.maxHeight - topPx - headerPx - topGapPx - bottomPx)
+                            .coerceAtLeast(1)
+                        val dpValue = exactPx.toDp()
+                        // 防止浮点换算 roundToPx 反弹 +1px 导致 LazyColumn 出现 1px 可上滑余量
+                        if (dpValue.roundToPx() > exactPx) (exactPx - 1).coerceAtLeast(1).toDp() else dpValue
+                    }
+                }
+                val homeMetrics = computeHomeLayoutMetrics(
+                    contentWidth = maxWidth,
+                    contentHeight = maxHeight,
+                    topInset = tabletTopInset,
+                    bottomInset = tabletBottomClearance
+                )
+                LaunchedEffect(homeMetrics.mode) {
+                    if (homeMetrics.tabletFillViewportHeight &&
+                        (lazyListState.firstVisibleItemIndex != 0 || lazyListState.firstVisibleItemScrollOffset != 0)
+                    ) {
+                        lazyListState.scrollToItem(0, 0)
+                    }
+                }
                 val handleBigCardClick: (BigCardItem) -> Unit = { card ->
                     when (card.type) {
                         BigCardType.HEART_MODE,
@@ -323,8 +363,8 @@ internal fun HomeScreenContent(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         // 列表顶部内边距（状态栏高度 + 8dp 间距）
-                        top = statusBarHeight + 8.dp,
-                        bottom = bottomContentPadding
+                        top = tabletTopPadding,
+                        bottom = if (homeMetrics.tabletFillViewportHeight) tabletBottomClearance else bottomContentPadding
                     )
                 ) {
             item(key = "large_page_title") {
@@ -393,15 +433,33 @@ internal fun HomeScreenContent(
             when (homeMetrics.mode) {
                 ScreenLayoutMode.TABLET_LANDSCAPE -> {
                     item(key = "daily_recommend_wall") {
-                        HomeSyncedTwoColumnLayout(
+                        val tabletBigCards = rememberHomeBigCards(
+                            tracks = uiState.tracks,
+                            favoriteTracks = uiState.favoriteTracks,
+                            radarTracks = uiState.radarTracks,
+                            radarPlaylist = uiState.radarPlaylist,
+                            newSongRadarTracks = uiState.newSongRadarTracks,
+                            newSongRadarPlaylist = uiState.newSongRadarPlaylist,
+                            privateDjTracks = uiState.privateDjTracks,
+                            simiSongsTracks = uiState.simiSongsTracks,
+                            likedCoverUrl = uiState.likedMusicCoverUrl,
+                            privateDjCoverUrl = uiState.privateDjCoverUrl
+                        )
+                        HomeTabletLandscapeSpread(
                             leftWidth = homeMetrics.leftPosterWidth,
                             gap = homeMetrics.columnGap,
                             startPadding = homeMetrics.horizontalMargin,
                             leftTopOffset = homeMetrics.posterTopOffset,
-                            minHeight = homeMetrics.minSyncedPosterHeight,
+                            targetHeight = tabletSpreadHeight,
+                            minSectionGap = homeMetrics.minRightSectionGap,
+                            preferredSectionGap = homeMetrics.rightSectionGap,
+                            minCardHeight = homeMetrics.minBigCardHeight,
+                            maxCardHeight = homeMetrics.maxBigCardHeight,
+                            minCardWidth = homeMetrics.bigCardWidth,
+                            maxCardWidth = homeMetrics.maxBigCardWidth,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 6.dp, bottom = 12.dp)
+                                .padding(top = tabletSpreadTopGap)
                                 .testTag("home_tablet_landscape_spread"),
                             left = {
                                 DailyRecommendPosterWall(
@@ -411,40 +469,39 @@ internal fun HomeScreenContent(
                                     modifier = Modifier.fillMaxSize()
                                 )
                             },
-                            right = {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    FavoriteRecommendedSongsSection(
-                                        title = uiState.favoriteSectionTitle,
-                                        tracks = uiState.favoriteTracks,
-                                        onTrackClick = onFavoriteTrackClick,
-                                        startContentPadding = 0.dp,
-                                        endContentPadding = 44.dp,
-                                        coverSize = homeMetrics.favoriteCoverSize,
-                                        rowVerticalPadding = homeMetrics.favoriteRowVerticalPadding,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    Spacer(modifier = Modifier.height(homeMetrics.rightSectionGap))
-                                    BigCardPlaylistsSection(
-                                        tracks = uiState.tracks,
-                                        favoriteTracks = uiState.favoriteTracks,
-                                        radarTracks = uiState.radarTracks,
-                                        radarPlaylist = uiState.radarPlaylist,
-                                        newSongRadarTracks = uiState.newSongRadarTracks,
-                                        newSongRadarPlaylist = uiState.newSongRadarPlaylist,
-                                        privateDjTracks = uiState.privateDjTracks,
-                                        simiSongsTracks = uiState.simiSongsTracks,
-                                        likedCoverUrl = uiState.likedMusicCoverUrl,
-                                        privateDjCoverUrl = uiState.privateDjCoverUrl,
-                                        onCardClick = handleBigCardClick,
-                                        onCardPlayClick = onCardPlayClick,
-                                        startContentPadding = 0.dp,
-                                        endContentPadding = homeMetrics.horizontalMargin,
-                                        cardWidth = homeMetrics.bigCardWidth,
-                                        cardHeight = homeMetrics.bigCardHeight,
-                                        cardSpacing = homeMetrics.bigCardSpacing,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
+                            topRight = {
+                                FavoriteRecommendedSongsSection(
+                                    title = uiState.favoriteSectionTitle,
+                                    tracks = uiState.favoriteTracks,
+                                    onTrackClick = onFavoriteTrackClick,
+                                    startContentPadding = 0.dp,
+                                    endContentPadding = 44.dp,
+                                    coverSize = homeMetrics.favoriteCoverSize,
+                                    rowVerticalPadding = homeMetrics.favoriteRowVerticalPadding,
+                                    rowsPerColumn = homeMetrics.favoriteRowsPerColumn,
+                                    compactHeader = homeMetrics.compactSectionHeaders,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            },
+                            bottomRightHeader = {
+                                BigCardPlaylistsHeader(
+                                    startContentPadding = 0.dp,
+                                    endContentPadding = homeMetrics.horizontalMargin,
+                                    compact = homeMetrics.compactSectionHeaders
+                                )
+                            },
+                            bottomRightCards = { resolvedCardWidth, resolvedCardHeight ->
+                                BigCardPlaylistsRow(
+                                    cards = tabletBigCards,
+                                    onCardClick = handleBigCardClick,
+                                    onCardPlayClick = onCardPlayClick,
+                                    startContentPadding = 0.dp,
+                                    endContentPadding = homeMetrics.horizontalMargin,
+                                    cardWidth = resolvedCardWidth,
+                                    cardHeight = resolvedCardHeight,
+                                    cardSpacing = homeMetrics.bigCardSpacing,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         )
                     }
@@ -662,6 +719,110 @@ private fun HomeCollapsedTopBar(
             )
         }
     )
+}
+
+private enum class HomeTabletSpreadSlot {
+    LeftPoster,
+    RightTopFavorites,
+    RightBottomHeader,
+    RightBottomCards
+}
+
+/**
+ * 平板横屏一屏填满双栏容器：
+ * 先按真实字体与屏幕缩放实测右上「专属精选」及右下「推荐歌单」标题高度，
+ * 再将剩余高度精确分配给推荐歌单卡片并同步拉伸左栏「每日推荐」海报墙，
+ * 保证左右双栏顶底光学齐平、填满顶栏至悬浮底栏间的全部可视高度且刚好不能上滑。
+ */
+@Composable
+private fun HomeTabletLandscapeSpread(
+    leftWidth: Dp,
+    gap: Dp,
+    startPadding: Dp,
+    leftTopOffset: Dp,
+    targetHeight: Dp,
+    minSectionGap: Dp,
+    preferredSectionGap: Dp,
+    minCardHeight: Dp,
+    maxCardHeight: Dp,
+    minCardWidth: Dp,
+    maxCardWidth: Dp,
+    modifier: Modifier = Modifier,
+    left: @Composable () -> Unit,
+    topRight: @Composable () -> Unit,
+    bottomRightHeader: @Composable () -> Unit,
+    bottomRightCards: @Composable (cardWidth: Dp, cardHeight: Dp) -> Unit
+) {
+    SubcomposeLayout(modifier = modifier) { constraints ->
+        val totalWidth = constraints.maxWidth
+        val startPx = startPadding.roundToPx().coerceIn(0, totalWidth)
+        val gapPx = gap.roundToPx().coerceAtMost((totalWidth - startPx).coerceAtLeast(0))
+        val maxLeftPx = (totalWidth - startPx - gapPx).coerceAtLeast(0)
+        val leftPx = leftWidth.roundToPx().coerceIn(0, maxLeftPx)
+        val rightX = startPx + leftPx + gapPx
+        val rightPx = (totalWidth - rightX).coerceAtLeast(0)
+        val targetHeightPx = targetHeight.roundToPx().coerceAtLeast(1)
+
+        val rightUnboundedConstraints = Constraints(
+            minWidth = rightPx,
+            maxWidth = rightPx,
+            minHeight = 0,
+            maxHeight = Constraints.Infinity
+        )
+        val favPlaceables = subcompose(HomeTabletSpreadSlot.RightTopFavorites, topRight).map {
+            it.measure(rightUnboundedConstraints)
+        }
+        val favHeightPx = favPlaceables.maxOfOrNull { it.height } ?: 0
+
+        val bottomHeaderPlaceables = subcompose(HomeTabletSpreadSlot.RightBottomHeader, bottomRightHeader).map {
+            it.measure(rightUnboundedConstraints)
+        }
+        val bottomHeaderHeightPx = bottomHeaderPlaceables.maxOfOrNull { it.height } ?: 0
+
+        val minGapPx = minSectionGap.roundToPx().coerceAtLeast(0)
+        val preferredGapPx = preferredSectionGap.roundToPx().coerceAtLeast(minGapPx)
+        val minCardPx = minCardHeight.roundToPx().coerceAtLeast(1)
+        val maxCardPx = maxCardHeight.roundToPx().coerceAtLeast(minCardPx)
+
+        val availableWithPreferredGap = targetHeightPx - favHeightPx - preferredGapPx - bottomHeaderHeightPx
+        val availableWithMinGap = targetHeightPx - favHeightPx - minGapPx - bottomHeaderHeightPx
+        val resolvedCardHeightPx = when {
+            availableWithPreferredGap >= minCardPx -> availableWithPreferredGap.coerceAtMost(maxCardPx)
+            availableWithMinGap >= minCardPx -> availableWithMinGap.coerceAtMost(maxCardPx)
+            else -> minCardPx
+        }
+        val resolvedCardHeightDp = resolvedCardHeightPx.toDp()
+        val resolvedCardWidthDp = maxOf(
+            minCardWidth,
+            (resolvedCardHeightDp * 0.75f).coerceIn(minCardWidth, maxCardWidth)
+        )
+
+        val bottomCardsPlaceables = subcompose(HomeTabletSpreadSlot.RightBottomCards) {
+            bottomRightCards(resolvedCardWidthDp, resolvedCardHeightDp)
+        }.map {
+            it.measure(rightUnboundedConstraints)
+        }
+        val bottomCardsHeightPx = bottomCardsPlaceables.maxOfOrNull { it.height } ?: resolvedCardHeightPx
+
+        val minRequiredRightPx = favHeightPx + minGapPx + bottomHeaderHeightPx + bottomCardsHeightPx
+        val totalHeight = maxOf(targetHeightPx, minRequiredRightPx)
+        val bottomHeaderY = (totalHeight - bottomHeaderHeightPx - bottomCardsHeightPx)
+            .coerceAtLeast(favHeightPx + minGapPx)
+        val bottomCardsY = bottomHeaderY + bottomHeaderHeightPx
+
+        val topOffsetPx = leftTopOffset.roundToPx().coerceIn(0, (totalHeight - 1).coerceAtLeast(0))
+        val leftHeightPx = (totalHeight - topOffsetPx).coerceAtLeast(1)
+        val leftPlaceables = subcompose(HomeTabletSpreadSlot.LeftPoster, left).map {
+            it.measure(Constraints.fixed(leftPx, leftHeightPx))
+        }
+
+        layout(totalWidth, totalHeight) {
+            leftPlaceables.forEach { it.placeRelative(startPx, topOffsetPx) }
+            favPlaceables.forEach { it.placeRelative(rightX, 0) }
+            bottomHeaderPlaceables.forEach { it.placeRelative(rightX, bottomHeaderY) }
+            bottomCardsPlaceables.forEach { it.placeRelative(rightX, bottomCardsY) }
+        }
+    }
 }
 
 /**
@@ -1003,7 +1164,9 @@ private fun FavoriteRecommendedSongsSection(
     startContentPadding: Dp = 20.dp,
     endContentPadding: Dp = 44.dp,
     coverSize: Dp = 54.dp,
-    rowVerticalPadding: Dp = 8.dp
+    rowVerticalPadding: Dp = 8.dp,
+    rowsPerColumn: Int = 4,
+    compactHeader: Boolean = false
 ) {
     val displayTracks = if (tracks.isNotEmpty()) tracks else remember {
         listOf(
@@ -1034,9 +1197,9 @@ private fun FavoriteRecommendedSongsSection(
         )
     }
 
-    val songColumns = remember(displayTracks) {
-        // 最多展示 18 首，每列 4 首横向分页
-        displayTracks.take(18).chunked(4)
+    val songColumns = remember(displayTracks, rowsPerColumn) {
+        // 最多展示 18 首，按形态每列 rowsPerColumn 首横向分页
+        displayTracks.take(18).chunked(rowsPerColumn.coerceAtLeast(1))
     }
 
     val pagerState = rememberPagerState(pageCount = { songColumns.size })
@@ -1050,10 +1213,15 @@ private fun FavoriteRecommendedSongsSection(
             fontWeight = FontWeight.Bold,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = startContentPadding, end = 20.dp, top = 6.dp, bottom = 6.dp)
+                .padding(
+                    start = startContentPadding,
+                    end = 20.dp,
+                    top = if (compactHeader) 2.dp else 6.dp,
+                    bottom = if (compactHeader) 3.dp else 6.dp
+                )
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(if (compactHeader) 3.dp else 6.dp))
 
         HorizontalPager(
             state = pagerState,
@@ -1219,7 +1387,7 @@ private fun SongTagBadge(tag: String) {
 }
 
 @Composable
-private fun BigCardPlaylistsSection(
+private fun rememberHomeBigCards(
     tracks: List<Track>,
     favoriteTracks: List<Track>,
     radarTracks: List<Track>,
@@ -1229,16 +1397,8 @@ private fun BigCardPlaylistsSection(
     privateDjTracks: List<Track>,
     simiSongsTracks: List<Track>,
     likedCoverUrl: String?,
-    privateDjCoverUrl: String?,
-    onCardClick: (BigCardItem) -> Unit,
-    onCardPlayClick: (BigCardItem) -> Unit,
-    modifier: Modifier = Modifier,
-    startContentPadding: Dp = 20.dp,
-    endContentPadding: Dp = 20.dp,
-    cardWidth: Dp = 160.dp,
-    cardHeight: Dp = 215.dp,
-    cardSpacing: Dp = 14.dp
-) {
+    privateDjCoverUrl: String?
+): List<BigCardItem> {
     val defaultRecommendCover = favoriteTracks.firstOrNull()?.coverUrl
         ?: tracks.firstOrNull()?.coverUrl
 
@@ -1259,7 +1419,7 @@ private fun BigCardPlaylistsSection(
         if (titles.isNotEmpty()) titles.joinToString("、") else "从你喜欢的歌听起"
     }
 
-    val cards = remember(
+    return remember(
         tracks,
         favoriteTracks,
         radarTracks,
@@ -1314,34 +1474,112 @@ private fun BigCardPlaylistsSection(
             )
         )
     }
+}
 
-    Column(modifier = modifier) {
+@Composable
+private fun BigCardPlaylistsHeader(
+    startContentPadding: Dp = 20.dp,
+    endContentPadding: Dp = 20.dp,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = "推荐歌单",
             color = HomePrimary,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = startContentPadding, end = endContentPadding, top = 6.dp, bottom = 6.dp)
+            modifier = Modifier.padding(
+                start = startContentPadding,
+                end = endContentPadding,
+                top = if (compact) 2.dp else 6.dp,
+                bottom = if (compact) 3.dp else 6.dp
+            )
         )
+        Spacer(modifier = Modifier.height(if (compact) 4.dp else 8.dp))
+    }
+}
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        LazyRow(
-            contentPadding = PaddingValues(start = startContentPadding, end = endContentPadding),
-            horizontalArrangement = Arrangement.spacedBy(cardSpacing),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(cards, key = { it.type.name }) { card ->
-                BigCardPlaylistItem(
-                    card = card,
-                    onClick = { onCardClick(card) },
-                    onPlayClick = { onCardPlayClick(card) },
-                    cardWidth = cardWidth,
-                    cardHeight = cardHeight,
-                    modifier = Modifier
-                )
-            }
+@Composable
+private fun BigCardPlaylistsRow(
+    cards: List<BigCardItem>,
+    onCardClick: (BigCardItem) -> Unit,
+    onCardPlayClick: (BigCardItem) -> Unit,
+    modifier: Modifier = Modifier,
+    startContentPadding: Dp = 20.dp,
+    endContentPadding: Dp = 20.dp,
+    cardWidth: Dp = 160.dp,
+    cardHeight: Dp = 215.dp,
+    cardSpacing: Dp = 14.dp
+) {
+    LazyRow(
+        contentPadding = PaddingValues(start = startContentPadding, end = endContentPadding),
+        horizontalArrangement = Arrangement.spacedBy(cardSpacing),
+        modifier = modifier
+    ) {
+        items(cards, key = { it.type.name }) { card ->
+            BigCardPlaylistItem(
+                card = card,
+                onClick = { onCardClick(card) },
+                onPlayClick = { onCardPlayClick(card) },
+                cardWidth = cardWidth,
+                cardHeight = cardHeight,
+                modifier = Modifier
+            )
         }
+    }
+}
+
+@Composable
+private fun BigCardPlaylistsSection(
+    tracks: List<Track>,
+    favoriteTracks: List<Track>,
+    radarTracks: List<Track>,
+    radarPlaylist: RadarPlaylistData?,
+    newSongRadarTracks: List<Track>,
+    newSongRadarPlaylist: RadarPlaylistData?,
+    privateDjTracks: List<Track>,
+    simiSongsTracks: List<Track>,
+    likedCoverUrl: String?,
+    privateDjCoverUrl: String?,
+    onCardClick: (BigCardItem) -> Unit,
+    onCardPlayClick: (BigCardItem) -> Unit,
+    modifier: Modifier = Modifier,
+    startContentPadding: Dp = 20.dp,
+    endContentPadding: Dp = 20.dp,
+    cardWidth: Dp = 160.dp,
+    cardHeight: Dp = 215.dp,
+    cardSpacing: Dp = 14.dp
+) {
+    val cards = rememberHomeBigCards(
+        tracks = tracks,
+        favoriteTracks = favoriteTracks,
+        radarTracks = radarTracks,
+        radarPlaylist = radarPlaylist,
+        newSongRadarTracks = newSongRadarTracks,
+        newSongRadarPlaylist = newSongRadarPlaylist,
+        privateDjTracks = privateDjTracks,
+        simiSongsTracks = simiSongsTracks,
+        likedCoverUrl = likedCoverUrl,
+        privateDjCoverUrl = privateDjCoverUrl
+    )
+
+    Column(modifier = modifier) {
+        BigCardPlaylistsHeader(
+            startContentPadding = startContentPadding,
+            endContentPadding = endContentPadding
+        )
+        BigCardPlaylistsRow(
+            cards = cards,
+            onCardClick = onCardClick,
+            onCardPlayClick = onCardPlayClick,
+            startContentPadding = startContentPadding,
+            endContentPadding = endContentPadding,
+            cardWidth = cardWidth,
+            cardHeight = cardHeight,
+            cardSpacing = cardSpacing,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -1451,7 +1689,14 @@ private fun BigCardPlaylistItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 14.dp, vertical = if (cardHeight < 205.dp) 12.dp else 14.dp),
+                .padding(
+                    horizontal = 14.dp,
+                    vertical = when {
+                        cardHeight < 192.dp -> 10.dp
+                        cardHeight < 208.dp -> 12.dp
+                        else -> 14.dp
+                    }
+                ),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -1550,15 +1795,17 @@ private fun SimiSongsRoamStyleCard(
             .drawBehind { drawRect(animatedBgState.value) }
             .squircleBorder(0.5.dp, AppTheme.colors.coverBorder, 18.dp)
     ) {
+        val isCompactCard = cardHeight < 204.dp
+        val coverStackScale = (cardHeight / 206.dp).coerceIn(0.78f, 1f)
         Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.fillMaxSize()
         ) {
-            // 上半部分：起点歌名 + 三张错落叠放专辑封面
+            // 上半部分：起点歌名 + 三张错落叠放专辑封面，随卡片高度居中并按需微缩防裁切
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 6.dp)
+                    .weight(1f)
+                    .padding(top = if (isCompactCard) 10.dp else 12.dp, bottom = if (isCompactCard) 4.dp else 6.dp)
             ) {
                 Text(
                     text = topSongTitle,
@@ -1570,14 +1817,23 @@ private fun SimiSongsRoamStyleCard(
                     modifier = Modifier.padding(horizontal = 12.dp)
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                RoamStaggeredCoverStack(
-                    firstCoverUrl = firstCover,
-                    secondCoverUrl = secondCover,
-                    thirdCoverUrl = thirdCover,
-                    contentDescription = topSongTitle
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    RoamStaggeredCoverStack(
+                        firstCoverUrl = firstCover,
+                        secondCoverUrl = secondCover,
+                        thirdCoverUrl = thirdCover,
+                        contentDescription = topSongTitle,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = coverStackScale
+                            scaleY = coverStackScale
+                        }
+                    )
+                }
             }
 
             // 下半部分：半透明深色底栏（标题、关联歌名与播放按钮）
@@ -1586,7 +1842,7 @@ private fun SimiSongsRoamStyleCard(
                     .fillMaxWidth()
                     // 底部信息栏半透明暗色底不透明度
                     .background(Color.Black.copy(alpha = 0.28f))
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .padding(horizontal = 14.dp, vertical = if (isCompactCard) 10.dp else 12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

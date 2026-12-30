@@ -35,6 +35,39 @@ class HomeLayoutPolicyTest {
     }
 
     @Test
+    fun tabletLandscapeFitsViewportWithoutVerticalOverflowAcrossHeights() {
+        val topInset = 106.dp
+        val bottomInset = 96.dp
+        val cases = listOf(
+            Triple(800.dp, 540.dp, 2),
+            Triple(851.dp, 640.dp, 3),
+            Triple(1138.dp, 712.dp, 4),
+            Triple(1024.dp, 768.dp, 4),
+            Triple(1280.dp, 800.dp, 4),
+            Triple(1366.dp, 900.dp, 4)
+        )
+        cases.forEach { (w, h, expectedRows) ->
+            val metrics = computeHomeLayoutMetrics(w, h, topInset = topInset, bottomInset = bottomInset)
+            assertEquals(ScreenLayoutMode.TABLET_LANDSCAPE, metrics.mode)
+            assertTrue("Tablet landscape must opt into exact viewport fill", metrics.tabletFillViewportHeight)
+            assertEquals("Row count for ${w}x${h}", expectedRows, metrics.favoriteRowsPerColumn)
+            val availableSpread = (h - topInset - bottomInset).coerceAtLeast(320.dp)
+            val headerOverhead = if (metrics.compactSectionHeaders) 68.dp else 88.dp
+            val estimatedRows = (metrics.favoriteCoverSize + metrics.favoriteRowVerticalPadding * 2) * metrics.favoriteRowsPerColumn +
+                0.5.dp * (metrics.favoriteRowsPerColumn - 1)
+            val estimatedTotal = headerOverhead + estimatedRows + metrics.rightSectionGap + metrics.bigCardHeight
+            assertTrue(
+                "Estimated right column ($estimatedTotal) must fit inside available viewport ($availableSpread) for ${w}x${h}",
+                estimatedTotal <= availableSpread + 0.5.dp
+            )
+            assertTrue(
+                "Playlist card height (${metrics.bigCardHeight}) must stay within safe bounds for ${w}x${h}",
+                metrics.bigCardHeight in metrics.minBigCardHeight..metrics.maxBigCardHeight
+            )
+        }
+    }
+
+    @Test
     fun tabletPortraitKeepsBannerHeightBoundedForEditorialScroll() {
         val portrait = computeHomeLayoutMetrics(800.dp, 1280.dp)
         assertEquals(ScreenLayoutMode.TABLET_PORTRAIT, portrait.mode)

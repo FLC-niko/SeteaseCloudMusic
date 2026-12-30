@@ -389,13 +389,16 @@ class AdaptiveLayoutsTest {
             .getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
         assertTrue("Device must expose its real status-bar inset", statusTop > 0)
         val density = compose.activity.resources.displayMetrics.density
+        val info = requireNotNull(windowInfo)
+        val isHomeSinglePageLocked = classifyScreenLayoutMode(info.width, info.height) == ScreenLayoutMode.TABLET_LANDSCAPE
         listOf("home", "radio", "mine").forEach { name ->
             compose.runOnUiThread { page = name }
             compose.waitForIdle()
             val list = compose.onAllNodes(SemanticsMatcher.keyIsDefined(
                 androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onFirst()
             list.performScrollToIndex(0)
-            listOf(0f, 36f, 44f, 160f).forEachIndexed { step, delta ->
+            val steps = if (name == "home" && isHomeSinglePageLocked) listOf(0f) else listOf(0f, 36f, 44f, 160f)
+            steps.forEachIndexed { step, delta ->
                 if (delta > 0) list.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { scroll ->
                     assertTrue("$name fixture must actually scroll", scroll(0f, delta * density))
                 }
@@ -415,6 +418,11 @@ class AdaptiveLayoutsTest {
                     }
                 }
                 capture("headers-$name-$step")
+            }
+            if (name == "home" && isHomeSinglePageLocked) {
+                list.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { scroll ->
+                    assertFalse("Home tablet landscape must fill one page without upward scroll", scroll(0f, 160f * density))
+                }
             }
         }
     }
