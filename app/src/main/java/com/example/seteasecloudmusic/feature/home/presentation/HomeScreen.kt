@@ -10,16 +10,22 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.example.seteasecloudmusic.core.ui.adaptive.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import com.example.seteasecloudmusic.feature.mine.domain.model.PlaylistDetail
 import com.example.seteasecloudmusic.feature.mine.presentation.PlaylistDetailScreen
 import com.example.seteasecloudmusic.feature.mine.presentation.PlaylistDetailStyle
+import com.example.seteasecloudmusic.feature.mine.presentation.TrackActionSheet
 import com.example.seteasecloudmusic.core.ui.components.HorizontalSlideOverlayContainer
 import com.example.seteasecloudmusic.core.ui.components.LocalGlassBackdrop
 import com.kyant.backdrop.Backdrop
@@ -168,6 +174,8 @@ fun HomeRoute(
     displayName: String? = null,
     onAvatarClick: (() -> Unit)? = null,
     onPosterWallClick: ((tracks: List<Track>, title: String, coverUrl: String?) -> Unit)? = null,
+    onTrackLikedChanged: ((Track, Boolean) -> Unit)? = null,
+    onTrackAddedToPlaylist: ((Long, Track) -> Unit)? = null,
     viewModel: HomeViewModel = hiltViewModel(),
     lazyListState: LazyListState = rememberLazyListState(),
     isForeground: Boolean = true
@@ -213,7 +221,9 @@ fun HomeRoute(
         onPlayAll = { tracks -> viewModel.playAll(tracks, 0) },
         onShufflePlay = { tracks -> viewModel.playAll(tracks.shuffled(), 0) },
         lazyListState = lazyListState,
-        isForeground = isForeground
+        isForeground = isForeground,
+        onTrackLikedChanged = onTrackLikedChanged,
+        onTrackAddedToPlaylist = onTrackAddedToPlaylist
     )
 }
 
@@ -238,7 +248,9 @@ internal fun HomeScreenContent(
     onPlayAll: (List<Track>) -> Unit = {},
     onShufflePlay: (List<Track>) -> Unit = {},
     lazyListState: LazyListState = rememberLazyListState(),
-    isForeground: Boolean = true
+    isForeground: Boolean = true,
+    onTrackLikedChanged: ((Track, Boolean) -> Unit)? = null,
+    onTrackAddedToPlaylist: ((Long, Track) -> Unit)? = null
 ) {
     val statusBarHeight = safeTopBarPadding()
     val collapseFractionState = rememberAppleMusicCollapseFraction(
@@ -247,6 +259,7 @@ internal fun HomeScreenContent(
     )
     val lastPlaylistDetail = remember { mutableStateOf<PlaylistDetail?>(null) }
     val playlistOpenCounter = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var selectedTrackForAction by remember { mutableStateOf<Track?>(null) }
     LaunchedEffect(uiState.activePlaylistDetail) {
         if (uiState.activePlaylistDetail != null) {
             lastPlaylistDetail.value = uiState.activePlaylistDetail
@@ -256,6 +269,7 @@ internal fun HomeScreenContent(
     LaunchedEffect(isForeground) {
         if (!isForeground) {
             lastPlaylistDetail.value = null
+            selectedTrackForAction = null
         }
     }
     val detailListState = rememberSaveable(uiState.activePlaylistDetail?.id, saver = LazyListState.Saver) { LazyListState() }
@@ -474,6 +488,7 @@ internal fun HomeScreenContent(
                                     title = uiState.favoriteSectionTitle,
                                     tracks = uiState.favoriteTracks,
                                     onTrackClick = onFavoriteTrackClick,
+                                    onTrackLongClick = { selectedTrackForAction = it },
                                     startContentPadding = 0.dp,
                                     endContentPadding = 44.dp,
                                     coverSize = homeMetrics.favoriteCoverSize,
@@ -532,6 +547,7 @@ internal fun HomeScreenContent(
                                     title = uiState.favoriteSectionTitle,
                                     tracks = uiState.favoriteTracks,
                                     onTrackClick = onFavoriteTrackClick,
+                                    onTrackLongClick = { selectedTrackForAction = it },
                                     startContentPadding = 0.dp,
                                     endContentPadding = 44.dp,
                                     coverSize = homeMetrics.favoriteCoverSize,
@@ -594,6 +610,7 @@ internal fun HomeScreenContent(
                             title = uiState.favoriteSectionTitle,
                             tracks = uiState.favoriteTracks,
                             onTrackClick = onFavoriteTrackClick,
+                            onTrackLongClick = { selectedTrackForAction = it },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 18.dp)
@@ -651,7 +668,10 @@ internal fun HomeScreenContent(
             PlaylistDetailScreen(
                 detail, glassBackdrop, onClosePlaylistDetail, onTrackClick,
                 { onPlayAll(detail.tracks) },
-                onShufflePlay = { onShufflePlay(detail.tracks) }, listState = detailListState,
+                onShufflePlay = { onShufflePlay(detail.tracks) },
+                listState = detailListState,
+                onTrackLikedChanged = onTrackLikedChanged,
+                onTrackAddedToPlaylist = onTrackAddedToPlaylist,
                 defaultStyle = homeDetailDefaultStyle(detail)
             )
         }
@@ -675,12 +695,27 @@ internal fun HomeScreenContent(
                         onPlayTrack = onTrackClick,
                         onPlayAll = { onPlayAll(detail.tracks) },
                         onShufflePlay = { onShufflePlay(detail.tracks) },
+                        onTrackLikedChanged = onTrackLikedChanged,
+                        onTrackAddedToPlaylist = onTrackAddedToPlaylist,
                         defaultStyle = homeDetailDefaultStyle(detail),
                         isTransitioning = isTransitioning
                     )
                 }
             }
         }
+    }
+
+    selectedTrackForAction?.let { track ->
+        TrackActionSheet(
+            track = track,
+            onDismiss = { selectedTrackForAction = null },
+            onToggleLiked = { t, willBeLiked ->
+                onTrackLikedChanged?.invoke(t, willBeLiked)
+            },
+            onTrackAddedToPlaylist = { playlistId, t ->
+                onTrackAddedToPlaylist?.invoke(playlistId, t)
+            }
+        )
     }
     }
 }
@@ -1160,6 +1195,7 @@ private fun FavoriteRecommendedSongsSection(
     title: String,
     tracks: List<Track>,
     onTrackClick: (Track) -> Unit,
+    onTrackLongClick: (Track) -> Unit = {},
     modifier: Modifier = Modifier,
     startContentPadding: Dp = 20.dp,
     endContentPadding: Dp = 44.dp,
@@ -1245,6 +1281,7 @@ private fun FavoriteRecommendedSongsSection(
                     SongRecommendRowItem(
                         track = track,
                         onClick = { onTrackClick(track) },
+                        onLongClick = { onTrackLongClick(track) },
                         onPlayClick = { onTrackClick(track) },
                         coverSize = coverSize,
                         verticalPadding = rowVerticalPadding
@@ -1262,20 +1299,33 @@ private fun FavoriteRecommendedSongsSection(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SongRecommendRowItem(
     track: Track,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onPlayClick: () -> Unit,
     modifier: Modifier = Modifier,
     coverSize: Dp = 54.dp,
     verticalPadding: Dp = 8.dp
 ) {
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
     val coverUrl = (track.coverUrl ?: track.album.coverUrl)?.takeIf { it.isNotBlank() }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                hapticFeedbackEnabled = false,
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
             .padding(vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {

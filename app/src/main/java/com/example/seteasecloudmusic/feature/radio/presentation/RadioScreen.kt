@@ -82,6 +82,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.seteasecloudmusic.core.common.toCoverThumbnailUrl
+import com.example.seteasecloudmusic.core.model.Album
+import com.example.seteasecloudmusic.core.model.Artist
 import com.example.seteasecloudmusic.core.model.Track
 import com.example.seteasecloudmusic.core.ui.components.AmbientTopPinkBackground
 import com.example.seteasecloudmusic.core.ui.components.AppleMusicMorphingTopBar
@@ -96,6 +98,7 @@ import com.example.seteasecloudmusic.core.ui.components.rememberAppleMusicCollap
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
 import com.example.seteasecloudmusic.feature.mine.presentation.PlaylistDetailScreen
 import com.example.seteasecloudmusic.feature.mine.presentation.PlaylistDetailStyle
+import com.example.seteasecloudmusic.feature.mine.presentation.TrackActionSheet
 import com.example.seteasecloudmusic.feature.mine.domain.model.PlaylistDetail
 import com.example.seteasecloudmusic.feature.mine.presentation.trySyncExtractColor
 import com.example.seteasecloudmusic.feature.radio.domain.model.ArtistHotSectionData
@@ -166,6 +169,8 @@ fun RadioRoute(
     displayName: String? = null,
     onAvatarClick: (() -> Unit)? = null,
     onArtistClick: ((artistId: Long, artistName: String, artistCoverUrl: String?) -> Unit)? = null,
+    onTrackLikedChanged: ((Track, Boolean) -> Unit)? = null,
+    onTrackAddedToPlaylist: ((Long, Track) -> Unit)? = null,
     viewModel: RadioViewModel = hiltViewModel(),
     lazyListState: LazyListState = rememberLazyListState(),
     isForeground: Boolean = true
@@ -207,7 +212,9 @@ fun RadioRoute(
         onRetryClick = viewModel::onRetryClick,
         lazyListState = lazyListState,
         isForeground = isForeground,
-        onRefreshClick = viewModel::onRefreshClick
+        onRefreshClick = viewModel::onRefreshClick,
+        onTrackLikedChanged = onTrackLikedChanged,
+        onTrackAddedToPlaylist = onTrackAddedToPlaylist
     )
 }
 
@@ -238,7 +245,9 @@ internal fun RadioScreenContent(
     onRetryClick: () -> Unit,
     lazyListState: LazyListState = rememberLazyListState(),
     isForeground: Boolean = true,
-    onRefreshClick: () -> Unit = onRetryClick
+    onRefreshClick: () -> Unit = onRetryClick,
+    onTrackLikedChanged: ((Track, Boolean) -> Unit)? = null,
+    onTrackAddedToPlaylist: ((Long, Track) -> Unit)? = null
 ) {
     val statusBarHeight = safeTopBarPadding()
     val collapseFractionState = rememberAppleMusicCollapseFraction(
@@ -246,6 +255,12 @@ internal fun RadioScreenContent(
         collapseThresholdDp = AppleMusicTopBarDefaults.CollapseThreshold
     )
     val detailListState = rememberSaveable(uiState.activePlaylistDetail?.id, saver = LazyListState.Saver) { LazyListState() }
+    var selectedTrackForAction by remember { mutableStateOf<Track?>(null) }
+    LaunchedEffect(isForeground) {
+        if (!isForeground) {
+            selectedTrackForAction = null
+        }
+    }
     val colors = AppTheme.colors
     val radioBgState = rememberUpdatedState(RadioBackground)
     val radioBackdrop = rememberLayerBackdrop {
@@ -474,6 +489,26 @@ internal fun RadioScreenContent(
                         cardHeight = radioMetrics.followedCardHeight,
                         cardSpacing = radioMetrics.cardSpacing,
                         onItemClick = onPlayFollowedNewSong,
+                        onItemLongClick = { item ->
+                            val targetTrack = item.track ?: if (item.songId > 0L) {
+                                Track(
+                                    id = item.songId,
+                                    title = item.title,
+                                    artists = listOf(Artist(id = 0L, name = item.artistName)),
+                                    album = Album(
+                                        id = 0L,
+                                        title = item.albumName,
+                                        coverUrl = item.coverUrl
+                                    ),
+                                    coverUrl = item.coverUrl
+                                )
+                            } else {
+                                null
+                            }
+                            if (targetTrack != null) {
+                                selectedTrackForAction = targetTrack
+                            }
+                        },
                         modifier = Modifier.padding(top = sectionTopPadding)
                     )
                 }
@@ -540,6 +575,8 @@ internal fun RadioScreenContent(
                         onPlayTrack = { track -> onPlayTrackInPlaylist(track, detail.tracks) },
                         onPlayAll = { onPlayAllTracks(detail.tracks) },
                         onShufflePlay = { onPlayAllTracks(detail.tracks.shuffled()) },
+                        onTrackLikedChanged = onTrackLikedChanged,
+                        onTrackAddedToPlaylist = onTrackAddedToPlaylist,
                         defaultStyle = PlaylistDetailStyle.FULL_COVER,
                         isTransitioning = isTransitioning
                     )
@@ -556,8 +593,22 @@ internal fun RadioScreenContent(
                 { onPlayTrackInPlaylist(it, detail.tracks) }, { onPlayAllTracks(detail.tracks) },
                 onShufflePlay = { onPlayAllTracks(detail.tracks.shuffled()) },
                 isLoading = uiState.isLoadingDetail, listState = detailListState,
+                onTrackLikedChanged = onTrackLikedChanged,
+                onTrackAddedToPlaylist = onTrackAddedToPlaylist,
                 defaultStyle = PlaylistDetailStyle.FULL_COVER)
         }
+    }
+    selectedTrackForAction?.let { track ->
+        TrackActionSheet(
+            track = track,
+            onDismiss = { selectedTrackForAction = null },
+            onToggleLiked = { t, willBeLiked ->
+                onTrackLikedChanged?.invoke(t, willBeLiked)
+            },
+            onTrackAddedToPlaylist = { playlistId, t ->
+                onTrackAddedToPlaylist?.invoke(playlistId, t)
+            }
+        )
     }
     }
 
@@ -1973,6 +2024,7 @@ private fun FollowedArtistSection(
     cardHeight: Dp,
     cardSpacing: Dp,
     onItemClick: (RadioFollowedArtistNewSongItem) -> Unit,
+    onItemLongClick: (RadioFollowedArtistNewSongItem) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
@@ -2013,7 +2065,8 @@ private fun FollowedArtistSection(
                     item = item,
                     cardWidth = cardWidth,
                     cardHeight = cardHeight,
-                    onClick = { onItemClick(item) }
+                    onClick = { onItemClick(item) },
+                    onLongClick = { onItemLongClick(item) }
                 )
             }
         }
@@ -2025,7 +2078,8 @@ private fun FollowedArtistCardItem(
     item: RadioFollowedArtistNewSongItem,
     cardWidth: Dp,
     cardHeight: Dp,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
     // 颜色抽取参数：优先读取缓存暗色主题色，未命中时使用暖棕兜底并异步抽取
     val context = LocalContext.current
@@ -2055,7 +2109,11 @@ private fun FollowedArtistCardItem(
     Box(
         modifier = Modifier
             .size(width = cardWidth, height = cardHeight)
-            .bouncyClickable(pressedScale = BouncyClickableDefaults.LargeCardPressedScale) { onClick() }
+            .bouncyClickable(
+                pressedScale = BouncyClickableDefaults.LargeCardPressedScale,
+                onLongClick = onLongClick,
+                onClick = onClick
+            )
             .squircleClip(RadioCoverCornerRadius)
             .drawBehind { drawRect(animatedBgState.value) }
             .squircleBorder(0.5.dp, RadioCoverBorder, RadioCoverCornerRadius)

@@ -4,7 +4,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,8 +19,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -159,6 +163,20 @@ class BouncyPressState internal constructor(
         startReleaseAnimation()
     }
 
+    /**
+     * 当 `combinedClickable` 触发长按时调用：立即结束按压并执行弹性回弹，
+     * 避免弹窗弹出后卡片停留在按压缩放态，同时避免抬手时的 `Final` 阶段重复触发回弹。
+     */
+    internal fun onLongClickInvoked() {
+        val wasDown = isPointerDown
+        isPointerDown = false
+        releaseHandledByClick = wasDown
+        pendingClick = null
+        if (wasDown || scaleAnimatable.value != 1f) {
+            startReleaseAnimation()
+        }
+    }
+
     /** 由 `pointerInput` 在 `ACTION_UP` 的 `Final` 阶段兜底触发松手回弹（若 `Main` 阶段已触发则跳过）。 */
     fun onRelease() {
         if (releaseHandledByClick) {
@@ -242,6 +260,7 @@ fun rememberBouncyPressState(
  * 100ms `tapTimeout` 派发延迟；动画全过程零重组，并在大/中卡片回弹基本到位后再派发 `onClick`，
  * 避免新页面挂载阻塞主线程导致松手卡顿与跳变。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.bouncyPressClickable(
     state: BouncyPressState,
@@ -251,9 +270,13 @@ fun Modifier.bouncyPressClickable(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     onClickLabel: String? = null,
     role: Role? = null,
+    onLongClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ): Modifier {
     val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
+    val haptics = LocalHapticFeedback.current
 
     LaunchedEffect(enabled, state) {
         if (!enabled) {
@@ -273,13 +296,33 @@ fun Modifier.bouncyPressClickable(
                 Modifier
             }
         )
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            enabled = enabled,
-            onClickLabel = onClickLabel,
-            role = role,
-            onClick = { state.onClickableInvoked(deferClickUntilRebound) { currentOnClick() } }
+        .then(
+            if (onLongClick != null) {
+                Modifier.combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = enabled,
+                    onClickLabel = onClickLabel,
+                    role = role,
+                    onLongClickLabel = onLongClickLabel,
+                    hapticFeedbackEnabled = false,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        state.onLongClickInvoked()
+                        currentOnLongClick?.invoke()
+                    },
+                    onClick = { state.onClickableInvoked(deferClickUntilRebound) { currentOnClick() } }
+                )
+            } else {
+                Modifier.clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = enabled,
+                    onClickLabel = onClickLabel,
+                    role = role,
+                    onClick = { state.onClickableInvoked(deferClickUntilRebound) { currentOnClick() } }
+                )
+            }
         )
         .pointerInput(state, enabled) {
             if (!enabled) return@pointerInput
@@ -347,6 +390,8 @@ fun Modifier.bouncyClickable(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     onClickLabel: String? = null,
     role: Role? = null,
+    onLongClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ): Modifier {
     val state = rememberBouncyPressState(pressedScale = pressedScale)
@@ -358,6 +403,8 @@ fun Modifier.bouncyClickable(
         interactionSource = interactionSource,
         onClickLabel = onClickLabel,
         role = role,
+        onLongClickLabel = onLongClickLabel,
+        onLongClick = onLongClick,
         onClick = onClick
     )
 }

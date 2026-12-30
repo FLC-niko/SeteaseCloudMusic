@@ -1431,6 +1431,8 @@ private fun AppPageContent(
                             avatarUrl = avatarUrl,
                             displayName = displayName,
                             onAvatarClick = onAccountClick,
+                            onTrackLikedChanged = mineViewModel::onTrackLikedChanged,
+                            onTrackAddedToPlaylist = mineViewModel::onTrackAddedToPlaylist,
                             viewModel = homeViewModel,
                             lazyListState = homeListState,
                             isForeground = isPageForeground
@@ -1445,6 +1447,8 @@ private fun AppPageContent(
                             onArtistClick = { artistId, artistName, artistCoverUrl ->
                                 onArtistClick(1, artistId, artistName, artistCoverUrl)
                             },
+                            onTrackLikedChanged = mineViewModel::onTrackLikedChanged,
+                            onTrackAddedToPlaylist = mineViewModel::onTrackAddedToPlaylist,
                             viewModel = radioViewModel,
                             lazyListState = radioListState,
                             isForeground = isPageForeground
