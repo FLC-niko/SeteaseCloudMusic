@@ -729,6 +729,7 @@ internal fun RenderPlaylistHero(
             PlaylistDetailStyle.APPLE_MUSIC -> {
                 PlaylistHeroAppleMusicSection(
                     detail = detail,
+                    dominantDarkColor = dominantDarkColor,
                     isDark = isDark,
                     onPlayAll = onPlayAll,
                     coverWidthFraction = appleMusicCoverWidthFraction ?: if (expanded) 0.88f else 0.68f, // 分屏左栏、平板竖屏与紧凑单栏的大封面宽度占比

@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -90,6 +91,7 @@ fun PlaylistHeroAppleMusicSection(
     detail: PlaylistDetail,
     onPlayAll: () -> Unit,
     modifier: Modifier = Modifier,
+    dominantDarkColor: Color = AppTheme.colors.background,
     isDark: Boolean = true,
     coverWidthFraction: Float = 0.68f,
     showArtwork: Boolean = true,
@@ -99,6 +101,11 @@ fun PlaylistHeroAppleMusicSection(
     onTitleLineCount: ((Int) -> Unit)? = null
 ) {
     val totalCount = detail.trackCount.coerceAtLeast(detail.tracks.size)
+    // 将微调占位色预混合到当前页面不透明底色，避免半透明容器在封面加载前透出硬件投影的内圈镂空网格
+    val artworkPlaceholderColor = remember(dominantDarkColor, isDark) {
+        val overlay = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+        overlay.compositeOver(dominantDarkColor.copy(alpha = 1f))
+    }
 
     Column(
         modifier = modifier
@@ -119,7 +126,7 @@ fun PlaylistHeroAppleMusicSection(
                     ambientColor = Color.Black.copy(alpha = 0.45f)
                 )
                 .clip(RoundedCornerShape(18.dp))
-                .background(if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)),
+                .background(artworkPlaceholderColor),
             contentAlignment = Alignment.Center
         ) {
             if (!detail.coverUrl.isNullOrBlank()) {

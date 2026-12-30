@@ -94,6 +94,49 @@ fun AppleMusicPlayTriangleIcon(
     }
 }
 
+/**
+ * 白色圆形播放按钮（中央圆角三角采用透明镂空绘制，使底层写真与氛围色自然透出）。
+ */
+@Composable
+fun AppleMusicCutoutPlayCircle(
+    modifier: Modifier = Modifier,
+    circleColor: Color = Color.White,
+    borderColor: Color? = null,
+    iconSizeRatio: Float = 0.37f
+) {
+    Canvas(
+        modifier = modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    ) {
+        val radius = size.minDimension / 2f
+        drawCircle(color = circleColor, radius = radius)
+        if (borderColor != null) {
+            val strokePx = 0.5.dp.toPx()
+            drawCircle(
+                color = borderColor,
+                radius = radius - strokePx / 2f,
+                style = Stroke(width = strokePx)
+            )
+        }
+        val iconPx = size.minDimension * iconSizeRatio
+        val viewBoxSize = 38f
+        val scale = iconPx / viewBoxSize
+        // 三角形视觉重心偏左，微向右移 4% 图标宽度使其视觉居中
+        val tx = (size.width - viewBoxSize * scale) * 0.5f + iconPx * 0.04f
+        val ty = (size.height - viewBoxSize * scale) * 0.5f
+        withTransform({
+            translate(tx, ty)
+            scale(scale, scale, Offset.Zero)
+        }) {
+            drawPath(
+                path = AmllPlayIconPath,
+                color = Color.Black,
+                style = Fill,
+                blendMode = BlendMode.Clear
+            )
+        }
+    }
+}
+
 private val HeartFilledPath by lazy {
     PathParser.createPathFromPathData(
         "M703.488 42.496c-69.12 0-136.192 22.528-191.488 63.488-55.296-40.96-122.368-63.488-191.488-63.488C143.872 42.496 0 185.856 0 363.008 0 757.76 483.84 970.752 504.832 979.968c3.072 1.536 6.656 2.048 9.728 2.048 4.096 0 8.704-1.024 12.288-3.584 20.48-11.776 497.152-291.84 497.152-615.424 0-177.152-143.872-320.512-320.512-320.512z"
