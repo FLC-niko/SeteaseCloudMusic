@@ -178,6 +178,7 @@ fun ArtistDetailRoute(
                 )
             }
         },
+        onPlayDetailTrack = viewModel::onPlayTrackInDetail,
         onPlayTrackList = viewModel::onPlayTrackList,
         listState = listState
     )
@@ -204,6 +205,10 @@ fun ArtistDetailScreen(
     onClosePlaylistDetail: () -> Unit = {},
     onArtistClick: (ArtistSummary) -> Unit = {},
     onPlayTrackList: (List<Track>, Int) -> Unit = { _, _ -> },
+    onPlayDetailTrack: (Track, List<Track>) -> Unit = { track, tracks ->
+        val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        onPlayTrackList(tracks, idx)
+    },
     listState: LazyListState = rememberLazyListState()
 ) {
     val isDark = AppTheme.isDark
@@ -788,8 +793,7 @@ fun ArtistDetailScreen(
                         backdrop = artistBackdrop,
                         onClose = onClosePlaylistDetail,
                         onPlayTrack = { track ->
-                            val idx = detail.tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                            onPlayTrackList(detail.tracks, idx)
+                            onPlayDetailTrack(track, detail.tracks)
                         },
                         onPlayAll = {
                             onPlayTrackList(detail.tracks, 0)

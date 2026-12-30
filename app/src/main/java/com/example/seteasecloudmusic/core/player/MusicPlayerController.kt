@@ -20,6 +20,8 @@ import com.example.seteasecloudmusic.core.model.Track
 import com.example.seteasecloudmusic.core.network.ApiHttpException
 import com.example.seteasecloudmusic.core.network.HttpConnectionPoolRegistry
 import com.example.seteasecloudmusic.core.network.NetworkMonitor
+import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
+import com.example.seteasecloudmusic.core.settings.TrackClickBehavior
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -51,7 +53,8 @@ class MusicPlayerController @Inject constructor(
     private val trackPlaybackPreparer: TrackPlaybackPreparer,
     private val playbackCacheManager: PlaybackCacheManager,
     private val networkMonitor: NetworkMonitor,
-    private val connectionPoolRegistry: HttpConnectionPoolRegistry
+    private val connectionPoolRegistry: HttpConnectionPoolRegistry,
+    private val playerSettingsManager: PlayerSettingsManager
 ) {
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -589,6 +592,108 @@ class MusicPlayerController @Inject constructor(
 
     fun play(track: Track) {
         replaceQueueAndPlay(listOf(track), startIndex = 0)
+    }
+
+    /**
+     * 处理列表中的单曲点击播放，依据 [PlayerSettingsManager.trackClickBehavior] 决定：
+     * - [TrackClickBehavior.REPLACE_QUEUE]：用目标列表替换当前播放列表并从 [startIndex] 开始播放；
+     * - [TrackClickBehavior.INSERT_SINGLE]：保留现有播放列表，仅将所选曲目插入当前位置（已在列表中则直接定位）并立即播放。
+     */
+    fun playTrackFromList(
+        tracks: List<Track>,
+        startIndex: Int = 0,
+        queueSource: String? = null
+    ) {
+        val snapshot = tracks.toList()
+        if (snapshot.isEmpty()) {
+            _playbackState.update {
+                it.copy(status = PlayerStatus.ERROR, errorMessage = "播放列表为空")
+            }
+            return
+        }
+        if (startIndex !in snapshot.indices) {
+            _playbackState.update {
+                it.copy(
+                    status = PlayerStatus.ERROR,
+                    errorMessage = "播放序号无效"
+                )
+            }
+            return
+        }
+
+        when (playerSettingsManager.trackClickBehavior.value) {
+            TrackClickBehavior.REPLACE_QUEUE -> {
+                replaceQueueAndPlay(snapshot, startIndex, queueSource)
+            }
+            TrackClickBehavior.INSERT_SINGLE -> {
+                insertAndPlay(snapshot[startIndex])
+            }
+        }
+    }
+
+    /**
+     * 处理无所属列表的单曲点击播放（如艺人新歌卡片），遵循当前点击歌曲播放行为设置。
+     */
+    fun playSingleTrack(track: Track) {
+        playTrackFromList(listOf(track), startIndex = 0)
+    }
+
+    /**
+     * 将单曲插入当前播放列表紧随当前曲目之后的位置（若已在队列中则直接定位，不重复添加）并立即播放。
+     */
+    fun insertAndPlay(track: Track) {
+        val state = _playbackState.value
+        val previousQueue = state.queueTracks
+        val previousIndex = state.currentQueueIndex
+
+        if (previousQueue.isEmpty()) {
+            replaceQueueAndPlay(listOf(track), startIndex = 0, queueSource = null)
+            return
+        }
+
+        val resolution = resolveSingleTrackInsertAndPlay(
+            currentQueue = previousQueue,
+            currentIndex = previousIndex,
+            track = track
+        )
+
+        if (resolution.isAlreadyCurrent) {
+            when (state.status) {
+                PlayerStatus.PLAYING,
+                PlayerStatus.BUFFERING -> return
+                PlayerStatus.PAUSED,
+                PlayerStatus.IDLE -> {
+                    resume()
+                    return
+                }
+                PlayerStatus.ENDED,
+                PlayerStatus.ERROR -> {
+                    playQueueIndex(resolution.targetIndex, initialSeekMs = 0)
+                    return
+                }
+            }
+        }
+
+        val updatedHistory = updateHistoryForSingleTrackJump(
+            history = playbackHistory,
+            previousIndex = previousIndex,
+            previousQueueSize = previousQueue.size,
+            insertedAtIndex = resolution.insertedAtIndex
+        )
+        playbackHistory.clear()
+        playbackHistory.addAll(updatedHistory)
+        plannedNextShuffleIndex = null
+
+        _playbackState.update {
+            it.copy(
+                queueTracks = resolution.updatedQueue,
+                currentQueueIndex = resolution.targetIndex,
+                currentPositionMs = 0,
+                errorMessage = null
+            )
+        }
+
+        playQueueIndex(resolution.targetIndex, initialSeekMs = 0)
     }
 
     /**
@@ -1862,6 +1967,83 @@ class MusicPlayerController @Inject constructor(
                 distinctFull to currentInFullIndex
             } else {
                 (currentQueue + missingTracks.shuffled()) to currentIndex
+            }
+        }
+
+        internal data class SingleTrackPlayResolution(
+            val updatedQueue: List<Track>,
+            val targetIndex: Int,
+            val insertedAtIndex: Int?,
+            val isAlreadyCurrent: Boolean
+        )
+
+        /**
+         * 计算“仅插入当前歌曲并播放”模式下的目标队列与目标播放索引：
+         * - 队列为空时以单曲初始化；
+         * - 目标曲目已在当前队列中时，保留原队列顺序并直接跳转至其所在位置（避免重复与打乱原序）；
+         * - 目标曲目不在队列中时，紧随当前播放曲目后方插入并立即播放。
+         */
+        internal fun resolveSingleTrackInsertAndPlay(
+            currentQueue: List<Track>,
+            currentIndex: Int,
+            track: Track
+        ): SingleTrackPlayResolution {
+            if (currentQueue.isEmpty()) {
+                return SingleTrackPlayResolution(
+                    updatedQueue = listOf(track),
+                    targetIndex = 0,
+                    insertedAtIndex = 0,
+                    isAlreadyCurrent = false
+                )
+            }
+
+            val existingIndex = currentQueue.indexOfFirst { it.id == track.id }
+            if (existingIndex != -1) {
+                return SingleTrackPlayResolution(
+                    updatedQueue = currentQueue,
+                    targetIndex = existingIndex,
+                    insertedAtIndex = null,
+                    isAlreadyCurrent = existingIndex == currentIndex && currentIndex in currentQueue.indices
+                )
+            }
+
+            val insertIndex = if (currentIndex in currentQueue.indices) currentIndex + 1 else currentQueue.size
+            val updatedQueue = currentQueue.toMutableList().apply { add(insertIndex, track) }
+            return SingleTrackPlayResolution(
+                updatedQueue = updatedQueue,
+                targetIndex = insertIndex,
+                insertedAtIndex = insertIndex,
+                isAlreadyCurrent = false
+            )
+        }
+
+        /**
+         * 单曲插入或跳转播放前维护历史足迹栈：
+         * 若发生了插入，将所有 `>= insertedAtIndex` 的历史索引后移一位，并把跳转前曲目压入栈顶。
+         */
+        internal fun updateHistoryForSingleTrackJump(
+            history: Collection<Int>,
+            previousIndex: Int,
+            previousQueueSize: Int,
+            insertedAtIndex: Int?,
+            maxHistorySize: Int = 50
+        ): List<Int> {
+            val result = ArrayList<Int>(history.size + 1)
+            for (idx in history) {
+                result.add(if (insertedAtIndex != null && idx >= insertedAtIndex) idx + 1 else idx)
+            }
+            if (previousIndex in 0 until previousQueueSize) {
+                val adjustedPrevious = if (insertedAtIndex != null && previousIndex >= insertedAtIndex) {
+                    previousIndex + 1
+                } else {
+                    previousIndex
+                }
+                result.add(adjustedPrevious)
+            }
+            return if (result.size > maxHistorySize) {
+                result.takeLast(maxHistorySize)
+            } else {
+                result
             }
         }
     }

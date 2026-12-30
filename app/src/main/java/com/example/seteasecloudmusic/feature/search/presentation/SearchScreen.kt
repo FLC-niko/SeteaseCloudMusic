@@ -210,8 +210,7 @@ fun SearchRoute(
         },
         onClosePlaylistDetail = { viewModel.closePlaylistDetail() },
         onPlayPlaylistTrack = { track, tracks ->
-            val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-            viewModel.playTrackList(tracks, idx)
+            viewModel.playTrackInPlaylist(track, tracks)
         },
         onPlayPlaylistAll = { tracks -> viewModel.playTrackList(tracks, 0) },
         onShufflePlaylist = { tracks -> viewModel.playTrackList(tracks.shuffled(), 0) },

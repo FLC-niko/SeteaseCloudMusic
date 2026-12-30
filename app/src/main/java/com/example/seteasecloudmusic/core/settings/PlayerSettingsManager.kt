@@ -44,6 +44,21 @@ enum class OnlineAudioQuality(
     }
 }
 
+/** 点击单曲时的播放列表处理方式。 */
+enum class TrackClickBehavior(
+    val title: String,
+    val desc: String
+) {
+    REPLACE_QUEUE(
+        title = "切换整个歌单",
+        desc = "用当前歌单或列表替换播放列表，并从所选歌曲开始播放"
+    ),
+    INSERT_SINGLE(
+        title = "仅插入当前歌曲",
+        desc = "保留现有播放列表，仅将所选歌曲插入当前位置并播放"
+    )
+}
+
 /**
  * 播放器与全局偏好设置管理器，基于 SharedPreferences 持久化并通过 StateFlow 对外广播变更。
  * 设置项按四大领域组织：播放与歌词、下载与本地、外观与显示、通用与高级。
@@ -69,6 +84,9 @@ class PlayerSettingsManager @Inject constructor(
         loadSavedQuality(KEY_CELLULAR_AUDIO_QUALITY, DEFAULT_CELLULAR_AUDIO_QUALITY)
     )
     val cellularAudioQuality: StateFlow<OnlineAudioQuality> = _cellularAudioQuality.asStateFlow()
+
+    private val _trackClickBehavior = MutableStateFlow(loadSavedTrackClickBehavior())
+    val trackClickBehavior: StateFlow<TrackClickBehavior> = _trackClickBehavior.asStateFlow()
 
     private val _bluetoothLyricsEnabled = MutableStateFlow(loadSavedBluetoothLyrics())
     val bluetoothLyricsEnabled: StateFlow<Boolean> = _bluetoothLyricsEnabled.asStateFlow()
@@ -155,6 +173,11 @@ class PlayerSettingsManager @Inject constructor(
         } else {
             setWifiAudioQuality(quality)
         }
+    }
+
+    fun setTrackClickBehavior(behavior: TrackClickBehavior) {
+        _trackClickBehavior.value = behavior
+        prefs.edit().putString(KEY_TRACK_CLICK_BEHAVIOR, behavior.name).apply()
     }
 
     fun setBluetoothLyricsEnabled(enabled: Boolean) {
@@ -320,6 +343,10 @@ class PlayerSettingsManager @Inject constructor(
         )
     }
 
+    private fun loadSavedTrackClickBehavior(): TrackClickBehavior {
+        return resolveTrackClickBehavior(prefs.getString(KEY_TRACK_CLICK_BEHAVIOR, null))
+    }
+
     private fun loadSavedBluetoothLyrics(): Boolean {
         return prefs.getBoolean(KEY_BLUETOOTH_LYRICS, false)
     }
@@ -418,6 +445,7 @@ class PlayerSettingsManager @Inject constructor(
         private const val KEY_AUDIO_QUALITY = "player_audio_quality"
         private const val KEY_WIFI_AUDIO_QUALITY = "player_audio_quality_wifi"
         private const val KEY_CELLULAR_AUDIO_QUALITY = "player_audio_quality_cellular"
+        private const val KEY_TRACK_CLICK_BEHAVIOR = "player_track_click_behavior" // 点击单曲播放行为 Key（默认切换整个歌单）
         private const val KEY_BLUETOOTH_LYRICS = "player_bluetooth_lyrics"     // 蓝牙歌词推送开关 Key（默认 false）
         private const val KEY_SUPER_LYRIC_API = "player_super_lyric_api"       // 超级歌词/状态栏歌词开关 Key（默认 true）
         private const val KEY_FLOATING_LYRIC_ENABLED = "player_floating_lyric_enabled"
@@ -462,6 +490,19 @@ class PlayerSettingsManager @Inject constructor(
                 OnlineAudioQuality.valueOf(candidate)
             } catch (_: Exception) {
                 defaultQuality
+            }
+        }
+
+        /** 全新安装下点击歌曲的默认播放行为（保持与历史版本一致，默认切换整个歌单）。 */
+        val DEFAULT_TRACK_CLICK_BEHAVIOR: TrackClickBehavior = TrackClickBehavior.REPLACE_QUEUE
+
+        /** 解析点击歌曲播放行为配置；未配置或非法值时回落默认模式。 */
+        internal fun resolveTrackClickBehavior(savedName: String?): TrackClickBehavior {
+            if (savedName.isNullOrBlank()) return DEFAULT_TRACK_CLICK_BEHAVIOR
+            return try {
+                TrackClickBehavior.valueOf(savedName)
+            } catch (_: Exception) {
+                DEFAULT_TRACK_CLICK_BEHAVIOR
             }
         }
 

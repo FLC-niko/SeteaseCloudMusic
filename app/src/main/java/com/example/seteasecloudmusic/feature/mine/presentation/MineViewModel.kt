@@ -589,7 +589,7 @@ class MineViewModel @Inject constructor(
         val queueSource = _uiState.value.activePlaylistDetail?.id
             ?.takeIf { it > 0L }
             ?.let(MusicPlayerController::playlistQueueSource)
-        musicPlayerController.replaceQueueAndPlay(trackList, index, queueSource = queueSource)
+        musicPlayerController.playTrackFromList(trackList, index, queueSource = queueSource)
     }
 
     fun playAll(trackList: List<Track>) {

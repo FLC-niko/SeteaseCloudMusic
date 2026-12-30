@@ -328,7 +328,7 @@ class HomeViewModel @Inject constructor(
         val clickedIndex = snapshotTracks.indexOfFirst { it.id == track.id }
         val finalIndex = if (clickedIndex in snapshotTracks.indices) clickedIndex else 0
 
-        musicPlayerController.replaceQueueAndPlay(snapshotTracks, finalIndex)
+        musicPlayerController.playTrackFromList(snapshotTracks, finalIndex)
     }
 
     fun playAll(tracks: List<Track>? = null, startIndex: Int = 0) {

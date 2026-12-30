@@ -700,7 +700,18 @@ class ArtistDetailViewModel @Inject constructor(
             return
         }
 
-        musicPlayerController.replaceQueueAndPlay(tracks, index)
+        musicPlayerController.playTrackFromList(tracks, index)
+    }
+
+    fun onPlayTrackInDetail(track: Track, tracks: List<Track>) {
+        val distinct = tracks.distinctBy { it.id }
+        if (distinct.isEmpty()) return
+        val safeIndex = distinct.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        val activePlaylistId = _uiState.value.activePlaylistDetail
+            ?.takeIf { !_uiState.value.isPlaylistDetailAlbum && it.id > 0L }
+            ?.id
+        val queueSource = activePlaylistId?.let(MusicPlayerController::playlistQueueSource)
+        musicPlayerController.playTrackFromList(distinct, safeIndex, queueSource = queueSource)
     }
 
     fun onPlayTrackList(tracks: List<Track>, startIndex: Int = 0) {

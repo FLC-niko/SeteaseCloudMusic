@@ -602,6 +602,7 @@ fun AppNavigation(
                 onCloseAlbumOverlay = { closingPageIndex ->
                     mainViewModel.closeAlbumDetail(closingPageIndex)
                 },
+                onPlayAlbumTrack = mainViewModel::playAlbumTrack,
                 onPlayAlbumTracks = mainViewModel::playAlbumTracks,
                 homeListState = homeListState,
                 radioListState = radioListState,
@@ -1302,6 +1303,7 @@ private fun AppPageContent(
     onCloseArtist: (Int?) -> Unit,
     albumOverlayState: GlobalAlbumOverlayState?,
     onCloseAlbumOverlay: (Int?) -> Unit,
+    onPlayAlbumTrack: (Track, List<Track>) -> Unit,
     onPlayAlbumTracks: (List<Track>, Int) -> Unit,
     homeListState: LazyListState,
     radioListState: LazyListState,
@@ -1594,8 +1596,7 @@ private fun AppPageContent(
                                     backdrop = glassBackdrop,
                                     onClose = { onCloseAlbumOverlay(pageIndex) },
                                     onPlayTrack = { track ->
-                                        val idx = albumState.detail.tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                                        onPlayAlbumTracks(albumState.detail.tracks, idx)
+                                        onPlayAlbumTrack(track, albumState.detail.tracks)
                                     },
                                     onPlayAll = { onPlayAlbumTracks(albumState.detail.tracks, 0) },
                                     onShufflePlay = { onPlayAlbumTracks(albumState.detail.tracks.shuffled(), 0) },

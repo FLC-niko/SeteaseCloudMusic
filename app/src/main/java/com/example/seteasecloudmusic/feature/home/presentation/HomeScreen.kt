@@ -218,6 +218,7 @@ fun HomeRoute(
             }
         },
         onClosePlaylistDetail = viewModel::closePlaylistDetail,
+        onPlaylistTrackClick = { track, tracks -> viewModel.onTrackClick(track, tracks) },
         onPlayAll = { tracks -> viewModel.playAll(tracks, 0) },
         onShufflePlay = { tracks -> viewModel.playAll(tracks.shuffled(), 0) },
         lazyListState = lazyListState,
@@ -245,6 +246,7 @@ internal fun HomeScreenContent(
     onRefreshClick: () -> Unit,
     onPosterWallClick: (tracks: List<Track>, title: String, coverUrl: String?) -> Unit,
     onClosePlaylistDetail: () -> Unit = {},
+    onPlaylistTrackClick: (Track, List<Track>) -> Unit = { track, _ -> onTrackClick(track) },
     onPlayAll: (List<Track>) -> Unit = {},
     onShufflePlay: (List<Track>) -> Unit = {},
     lazyListState: LazyListState = rememberLazyListState(),
@@ -666,7 +668,8 @@ internal fun HomeScreenContent(
             val fallbackBackdrop = rememberLayerBackdrop { drawContent() }
             val glassBackdrop = LocalGlassBackdrop.current ?: fallbackBackdrop
             PlaylistDetailScreen(
-                detail, glassBackdrop, onClosePlaylistDetail, onTrackClick,
+                detail, glassBackdrop, onClosePlaylistDetail,
+                { track -> onPlaylistTrackClick(track, detail.tracks) },
                 { onPlayAll(detail.tracks) },
                 onShufflePlay = { onShufflePlay(detail.tracks) },
                 listState = detailListState,
@@ -692,7 +695,7 @@ internal fun HomeScreenContent(
                         listState = detailListState,
                         backdrop = glassBackdrop,
                         onClose = onClosePlaylistDetail,
-                        onPlayTrack = onTrackClick,
+                        onPlayTrack = { track -> onPlaylistTrackClick(track, detail.tracks) },
                         onPlayAll = { onPlayAll(detail.tracks) },
                         onShufflePlay = { onShufflePlay(detail.tracks) },
                         onTrackLikedChanged = onTrackLikedChanged,

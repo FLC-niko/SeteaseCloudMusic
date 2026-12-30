@@ -302,7 +302,7 @@ class RadioViewModel @Inject constructor(
         val queueSource = _uiState.value.activePlaylistDetail?.id
             ?.takeIf { it > 0L }
             ?.let(MusicPlayerController::playlistQueueSource)
-        musicPlayerController.replaceQueueAndPlay(trackList, index, queueSource = queueSource)
+        musicPlayerController.playTrackFromList(trackList, index, queueSource = queueSource)
     }
 
     fun playAllTracks(trackList: List<Track>) {
@@ -377,7 +377,7 @@ class RadioViewModel @Inject constructor(
 
     fun playFollowedNewSong(item: RadioFollowedArtistNewSongItem) {
         item.track?.let { track ->
-            musicPlayerController.replaceQueueAndPlay(listOf(track), 0)
+            musicPlayerController.playSingleTrack(track)
         }
     }
 }

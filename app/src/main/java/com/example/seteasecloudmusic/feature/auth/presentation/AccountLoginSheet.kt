@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.seteasecloudmusic.core.settings.AppThemeMode
 import com.example.seteasecloudmusic.core.settings.OnlineAudioQuality
+import com.example.seteasecloudmusic.core.settings.TrackClickBehavior
 import com.example.seteasecloudmusic.core.ui.adaptive.AdaptiveAlertDialog
 import com.example.seteasecloudmusic.core.ui.components.AppLoadingIndicator
 import com.example.seteasecloudmusic.core.ui.components.DownloadDirectorySettingsDialog
@@ -82,6 +83,7 @@ fun AccountLoginSheetContent(
     val snackbarHostState = remember { SnackbarHostState() }
     val contentScrollState = rememberScrollState()
     var audioQualityDialogTarget by remember { mutableStateOf<AudioQualityDialogTarget?>(null) }
+    var showTrackClickBehaviorDialog by remember { mutableStateOf(false) }
     var showDownloadDirDialog by remember { mutableStateOf(false) }
     var showScanDirsDialog by remember { mutableStateOf(false) }
     var showThemeModeDialog by remember { mutableStateOf(false) }
@@ -109,6 +111,7 @@ fun AccountLoginSheetContent(
 
     val wifiAudioQuality by viewModel.playerSettingsManager.wifiAudioQuality.collectAsStateWithLifecycle()
     val cellularAudioQuality by viewModel.playerSettingsManager.cellularAudioQuality.collectAsStateWithLifecycle()
+    val trackClickBehavior by viewModel.playerSettingsManager.trackClickBehavior.collectAsStateWithLifecycle()
     val downloadAudioQuality by viewModel.playerSettingsManager.downloadAudioQuality.collectAsStateWithLifecycle()
     val downloadDirectoryPath by viewModel.playerSettingsManager.downloadDirectoryPath.collectAsStateWithLifecycle()
     val scanDirectories by viewModel.playerSettingsManager.scanDirectories.collectAsStateWithLifecycle()
@@ -204,6 +207,8 @@ fun AccountLoginSheetContent(
                                 onWifiAudioQualityClick = { audioQualityDialogTarget = AudioQualityDialogTarget.WIFI },
                                 cellularAudioQuality = cellularAudioQuality,
                                 onCellularAudioQualityClick = { audioQualityDialogTarget = AudioQualityDialogTarget.CELLULAR },
+                                trackClickBehavior = trackClickBehavior,
+                                onTrackClickBehaviorClick = { showTrackClickBehaviorDialog = true },
                                 downloadAudioQuality = downloadAudioQuality,
                                 onDownloadAudioQualityClick = { audioQualityDialogTarget = AudioQualityDialogTarget.DOWNLOAD },
                                 downloadDirectoryPath = downloadDirectoryPath,
@@ -313,6 +318,17 @@ fun AccountLoginSheetContent(
             )
         }
 
+        if (showTrackClickBehaviorDialog) {
+            TrackClickBehaviorSettingsDialog(
+                currentBehavior = trackClickBehavior,
+                onSelect = { behavior ->
+                    viewModel.playerSettingsManager.setTrackClickBehavior(behavior)
+                    showTrackClickBehaviorDialog = false
+                },
+                onDismiss = { showTrackClickBehaviorDialog = false }
+            )
+        }
+
         if (showDownloadDirDialog) {
             DownloadDirectorySettingsDialog(
                 currentPath = downloadDirectoryPath,
@@ -414,6 +430,8 @@ private fun MethodSelectionPanel(
     onWifiAudioQualityClick: () -> Unit,
     cellularAudioQuality: OnlineAudioQuality,
     onCellularAudioQualityClick: () -> Unit,
+    trackClickBehavior: TrackClickBehavior,
+    onTrackClickBehaviorClick: () -> Unit,
     downloadAudioQuality: OnlineAudioQuality,
     onDownloadAudioQualityClick: () -> Unit,
     downloadDirectoryPath: String,
@@ -491,6 +509,8 @@ private fun MethodSelectionPanel(
             onWifiAudioQualityClick = onWifiAudioQualityClick,
             cellularAudioQuality = cellularAudioQuality,
             onCellularAudioQualityClick = onCellularAudioQualityClick,
+            trackClickBehavior = trackClickBehavior,
+            onTrackClickBehaviorClick = onTrackClickBehaviorClick,
             bluetoothLyricsEnabled = bluetoothLyricsEnabled,
             onBluetoothLyricsChange = onBluetoothLyricsChange,
             superLyricApiEnabled = superLyricApiEnabled,

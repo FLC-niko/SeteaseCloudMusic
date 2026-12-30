@@ -136,7 +136,15 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    /** 播放全局专辑详情中的曲目列表。 */
+    /** 点击全局专辑详情中的单曲，遵循点击歌曲播放行为设置。 */
+    fun playAlbumTrack(track: Track, tracks: List<Track>) {
+        val distinct = tracks.distinctBy { it.id }
+        if (distinct.isEmpty()) return
+        val safeIndex = distinct.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        musicPlayerController.playTrackFromList(distinct, safeIndex)
+    }
+
+    /** 播放全局专辑详情中的曲目列表（播放全部 / 随机播放，始终替换队列）。 */
     fun playAlbumTracks(tracks: List<Track>, startIndex: Int = 0) {
         val distinct = tracks.distinctBy { it.id }
         if (distinct.isEmpty()) return

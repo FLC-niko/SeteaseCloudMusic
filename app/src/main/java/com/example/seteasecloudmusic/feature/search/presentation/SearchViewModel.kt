@@ -308,7 +308,7 @@ class SearchViewModel @Inject constructor(
             return
         }
 
-        musicPlayerController.replaceQueueAndPlay(snapshotTracks, clickedIndex)
+        musicPlayerController.playTrackFromList(snapshotTracks, clickedIndex)
     }
 
     /**
@@ -670,7 +670,21 @@ class SearchViewModel @Inject constructor(
     }
 
     /**
-     * 播放歌单或专辑详情中的曲目列表。
+     * 点击歌单或专辑详情中的单曲，遵循点击歌曲播放行为设置。
+     */
+    fun playTrackInPlaylist(track: Track, tracks: List<Track>) {
+        val distinct = tracks.distinctBy { it.id }
+        if (distinct.isEmpty()) return
+        val safeIndex = distinct.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        val activePlaylistId = _uiState.value.activePlaylistDetail
+            ?.takeIf { !_uiState.value.isActiveDetailAlbum && it.id > 0L }
+            ?.id
+        val queueSource = activePlaylistId?.let(MusicPlayerController::playlistQueueSource)
+        musicPlayerController.playTrackFromList(distinct, safeIndex, queueSource = queueSource)
+    }
+
+    /**
+     * 播放歌单或专辑详情中的曲目列表（播放全部 / 随机播放，始终替换队列）。
      */
     fun playTrackList(tracks: List<Track>, startIndex: Int = 0) {
         val distinct = tracks.distinctBy { it.id }

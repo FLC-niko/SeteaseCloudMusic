@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.example.seteasecloudmusic.core.settings.AppThemeMode
 import com.example.seteasecloudmusic.core.settings.OnlineAudioQuality
 import com.example.seteasecloudmusic.core.settings.PlayerSettingsManager
+import com.example.seteasecloudmusic.core.settings.TrackClickBehavior
 import com.example.seteasecloudmusic.core.ui.adaptive.AdaptiveAlertDialog
 import com.example.seteasecloudmusic.core.ui.components.formatTopAmbientColorLabel
 import com.example.seteasecloudmusic.core.ui.theme.AppTheme
@@ -55,6 +56,8 @@ internal fun AppSettingsSections(
     onWifiAudioQualityClick: () -> Unit,
     cellularAudioQuality: OnlineAudioQuality,
     onCellularAudioQualityClick: () -> Unit,
+    trackClickBehavior: TrackClickBehavior,
+    onTrackClickBehaviorClick: () -> Unit,
     bluetoothLyricsEnabled: Boolean,
     onBluetoothLyricsChange: (Boolean) -> Unit,
     superLyricApiEnabled: Boolean,
@@ -119,6 +122,18 @@ internal fun AppSettingsSections(
                     )
                 },
                 onClick = onCellularAudioQualityClick
+            )
+            ArrowPreference(
+                title = "点击歌曲播放行为",
+                summary = "选择点击歌曲时替换整个播放列表，或仅插入当前歌曲播放",
+                endActions = {
+                    Text(
+                        text = trackClickBehavior.title,
+                        fontSize = 14.sp,
+                        color = colors.textSecondary
+                    )
+                },
+                onClick = onTrackClickBehaviorClick
             )
             SwitchPreference(
                 title = "车载蓝牙歌词",
@@ -346,6 +361,23 @@ internal fun AudioQualitySettingsDialog(
         options = OnlineAudioQuality.entries,
         selectedOption = currentQuality,
         optionTitle = { it.playerMenuLabel },
+        optionSubtitle = { it.desc },
+        onSelect = onSelect,
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+internal fun TrackClickBehaviorSettingsDialog(
+    currentBehavior: TrackClickBehavior,
+    onSelect: (TrackClickBehavior) -> Unit,
+    onDismiss: () -> Unit
+) {
+    SettingsOptionDialog(
+        title = "点击歌曲播放行为",
+        options = TrackClickBehavior.entries,
+        selectedOption = currentBehavior,
+        optionTitle = { it.title },
         optionSubtitle = { it.desc },
         onSelect = onSelect,
         onDismiss = onDismiss
